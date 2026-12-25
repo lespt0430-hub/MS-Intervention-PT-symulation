@@ -1,9 +1,9 @@
-// rooms/wards.js — 전기 · 운동 · 수 · 통합진료실과 운동검사실 · 동작분석실의 구운 방
+// rooms/wards.js — 전기 · 운동 · 기능훈련 · 수 · 통증물리치료실과 운동검사실 · 동작분석실의 구운 방
 //
 // 도수치료실과 같은 방식이다. 벽·바닥·천장·치료대·붙박이 가구는 Blender 에서 빛까지 구워
 // (tools/make_wards.py → assets/rooms/*.glb) 그림으로 입힌다. 환자·치료사·움직이는 기구만
 // 실시간으로 그린다. 구운 방은 게임 좌표 그대로 만들었으므로 옮기지 않고 얹는다.
-const WARDS = { ids: ['electro', 'exercise', 'hydro', 'wing', 'lab', 'motion', 'corridor'], nodes: {}, bedTop: 0.748, V: '4' };
+const WARDS = { ids: ['electro', 'exercise', 'func', 'hydro', 'wing', 'lab', 'motion', 'corridor'], nodes: {}, bedTop: 0.748, V: '6' };
 
 WARDS.sky = () => KIT.cache('wardSky', () => {
   const c = document.createElement('canvas'); c.width = 512; c.height = 256;
@@ -45,7 +45,7 @@ function buildWards() {
   // 사람과 기구의 그림자만 받는 투명한 바닥
   const shade = KIT.cache('wardShade', () => new THREE.ShadowMaterial({ opacity: 0.22, color: 0x14181c }));
   const P = Z.hydro.pool, y = 0.006;
-  [[Z.manual.corrWall, Z.divM, -D, D], [Z.divM, Z.divE, -D, D], [Z.divE, W, -D, Z.hydro.wallZ], [Z.divE, P.cx - P.w / 2 - 0.2, Z.hydro.wallZ, D], [Z.wing.x0, Z.wing.x1, Z.wing.z0, Z.wing.z1], [Z.lab.x0, Z.lab.x1, Z.lab.z0, Z.lab.z1], [Z.motion.x0, Z.motion.x1, Z.motion.z0, Z.motion.z1]].forEach(([x0, x1, z0, z1]) => {
+  [[Z.manual.corrWall, Z.divM, -D, D], [Z.divM, Z.divE, -D, D], [Z.divE, W, -D, Z.hydro.wallZ], [Z.divE, P.cx - P.w / 2 - 0.2, Z.hydro.wallZ, D], [Z.wing.x0, Z.wing.x1, Z.wing.z0, Z.wing.z1], [Z.func.x0, Z.func.x1, Z.func.z0, Z.func.z1], [Z.lab.x0, Z.lab.x1, Z.lab.z0, Z.lab.z1], [Z.motion.x0, Z.motion.x1, Z.motion.z0, Z.motion.z1]].forEach(([x0, x1, z0, z1]) => {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, z1 - z0), shade);
     m.rotation.x = -Math.PI / 2; m.position.set((x0 + x1) / 2, y, (z0 + z1) / 2); m.receiveShadow = true; m.renderOrder = 1; GAME.scene.add(m);
   });
@@ -68,4 +68,9 @@ WARDS.bed = function (patient, x, z, yaw, along) {
   KIT.registerPatient(g, patient, x, z, a ? 1.25 : 0.80, a ? 0.95 : 1.28, 1.72);
   KIT.nameplate(g, [patient.name, patient.sex + ' · ' + patient.age + '세'], 0, 0.96, 1.30, 0, 0.54, { accent: KIT.REGION_COLOR[patient.region] });
   return g;
+};
+// 비어 있는 치료대 — 다음 환자를 맞을 수 있게 베개만 놓아 둔다
+WARDS.freeBed = function (x, z, yaw) {
+  const g = new THREE.Group(); g.add(KIT.softPillow(0, WARDS.bedTop + 0.045, -0.77));
+  g.position.set(x, 0, z); g.rotation.y = yaw; GAME.scene.add(g); KIT.wallSolid(x, z, 0.46, 1.06);
 };

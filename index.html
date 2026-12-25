@@ -7,7 +7,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231e5f74'/%3E%3Cpath d='M14 7h4v7h7v4h-7v7h-4v-7H7v-4h7z' fill='%23fff'/%3E%3C/svg%3E">
 <!-- 버전을 붙여 둔다. 이게 없으면 style.css 를 고쳐도 학생 PC가 캐시된
      예전 파일을 계속 써서 화면이 그대로다. 고칠 때마다 날짜를 올린다. -->
-<link rel="stylesheet" href="style.css?v=20261225-23">
+<link rel="stylesheet" href="style.css?v=20261226-25">
 </head>
 <body>
 
@@ -304,47 +304,48 @@
 
 <!-- Three.js r185 + 후처리 애드온 (로컬 번들 — 외부 CDN에 의존하지 않는다).
      window.THREE 와 window.TX(애드온)를 정의한다. 재생성 방법은 vendor/README.md 참고. -->
-<script src="config.js?v=20261225-23"></script>
+<script src="config.js?v=20261226-25"></script>
 <script src="vendor/three-lib.js"></script>
-<script src="render.js?v=20261225-23"></script>
-<script src="collect.js?v=20261225-23"></script>
-<script src="exams.js?v=20261225-23"></script>
+<script src="render.js?v=20261226-25"></script>
+<script src="collect.js?v=20261226-25"></script>
+<script src="exams.js?v=20261226-25"></script>
 <!-- 중재 처방 — 원형 라이브러리가 먼저 오고(RX 정의), 환자별 정답표가 뒤에 온다 -->
-<script src="rx-library.js?v=20261225-23"></script>
-<script src="rx-plans.js?v=20261225-23"></script>
-<script src="patients1.js?v=20261225-23"></script>
-<script src="patients2.js?v=20261225-23"></script>
-<script src="patients3.js?v=20261225-23"></script>
-<script src="patients4.js?v=20261225-23"></script>
-<script src="patients5.js?v=20261225-23"></script>
-<script src="patients6.js?v=20261225-23"></script>
-<script src="exam-findings.js?v=20261225-23"></script>
-<script src="history.js?v=20261225-23"></script>
-<script src="api.js?v=20261225-23"></script>
-<script src="game.js?v=20261225-23"></script>
-<script src="humans.js?v=20261225-23"></script>
-<script src="motion.js?v=20261225-23"></script>
-<script src="bodymap.js?v=20261225-23"></script>
-<script src="tools.js?v=20261225-23"></script>
-<script src="voice.js?v=20261225-23"></script>
-<script src="followup.js?v=20261225-23"></script>
+<script src="rx-library.js?v=20261226-25"></script>
+<script src="rx-plans.js?v=20261226-25"></script>
+<script src="patients1.js?v=20261226-25"></script>
+<script src="patients2.js?v=20261226-25"></script>
+<script src="patients3.js?v=20261226-25"></script>
+<script src="patients4.js?v=20261226-25"></script>
+<script src="patients5.js?v=20261226-25"></script>
+<script src="patients6.js?v=20261226-25"></script>
+<script src="exam-findings.js?v=20261226-25"></script>
+<script src="history.js?v=20261226-25"></script>
+<script src="api.js?v=20261226-25"></script>
+<script src="game.js?v=20261226-25"></script>
+<script src="humans.js?v=20261226-25"></script>
+<script src="motion.js?v=20261226-25"></script>
+<script src="bodymap.js?v=20261226-25"></script>
+<script src="tools.js?v=20261226-25"></script>
+<script src="voice.js?v=20261226-25"></script>
+<script src="followup.js?v=20261226-25"></script>
 <!-- 직접 검사 — 환자별 자료가 먼저 온다 -->
-<script src="sound.js?v=20261225-23"></script>
-<script src="handson-data.js?v=20261225-23"></script>
-<script src="handson.js?v=20261225-23"></script>
+<script src="sound.js?v=20261226-25"></script>
+<script src="handson-data.js?v=20261226-25"></script>
+<script src="handson.js?v=20261226-25"></script>
 <!-- 공간 모듈 — 도면 4장을 구역별로 나눠 짓는다 (game.js 뒤에 와야 GAME을 참조할 수 있다) -->
-<script src="rooms/kit.js?v=20261225-23"></script>
-<script src="rooms/layout.js?v=20261225-23"></script>
-<script src="rooms/manual.js?v=20261225-23"></script>
-<script src="rooms/wards.js?v=20261225-23"></script>
-<script src="rooms/electro.js?v=20261225-23"></script>
-<script src="rooms/exercise.js?v=20261225-23"></script>
-<script src="rooms/hydro.js?v=20261225-23"></script>
-<script src="rooms/wing.js?v=20261225-23"></script>
-<script src="rooms/lab.js?v=20261225-23"></script>
-<script src="visit.js?v=20261225-23"></script>
-<script src="ui.js?v=20261225-23"></script>
-<script src="find.js?v=20261225-23"></script>
+<script src="rooms/kit.js?v=20261226-25"></script>
+<script src="rooms/layout.js?v=20261226-25"></script>
+<script src="rooms/manual.js?v=20261226-25"></script>
+<script src="rooms/wards.js?v=20261226-25"></script>
+<script src="rooms/electro.js?v=20261226-25"></script>
+<script src="rooms/exercise.js?v=20261226-25"></script>
+<script src="rooms/hydro.js?v=20261226-25"></script>
+<script src="rooms/func.js?v=20261226-25"></script>
+<script src="rooms/wing.js?v=20261226-25"></script>
+<script src="rooms/lab.js?v=20261226-25"></script>
+<script src="visit.js?v=20261226-25"></script>
+<script src="ui.js?v=20261226-25"></script>
+<script src="find.js?v=20261226-25"></script>
 <script>
 // WebGL을 못 쓰는 PC에서 흰 화면만 보이는 일이 없도록 미리 확인한다
 (function () {

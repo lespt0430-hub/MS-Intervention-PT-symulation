@@ -54,7 +54,7 @@ def light(kind, loc, energy, color, size=None, rot=(0, 0, 0)):
     d = bpy.data.lights.new('l', kind); d.energy = energy; d.color = color; o = bpy.data.objects.new('l', d); o.location = loc; o.rotation_euler = rot; col.objects.link(o)
     if kind == 'AREA': d.shape = 'RECTANGLE'; d.size, d.size_y = size
     return o
-LG = {'electro': 2.3, 'exercise': 1.7, 'hydro': 1.1, 'wing': 1.8, 'lab': 1.7, 'motion': 1.7, 'corridor': 1.7, 'sling': 1}[A.room]   # 방마다 천장등 세기
+LG = {'electro': 2.3, 'exercise': 1.7, 'func': 1.5, 'hydro': 1.1, 'wing': 1.8, 'lab': 1.7, 'motion': 1.7, 'corridor': 1.7, 'sling': 1}[A.room]   # 방마다 천장등 세기
 def lamp(x, y, z, sx=.6, sy=.6, e=9):
     for q in ((x - sx / 2 - .03, y - sy / 2 - .03, x + sx / 2 + .03, y - sy / 2), (x - sx / 2 - .03, y + sy / 2, x + sx / 2 + .03, y + sy / 2 + .03), (x - sx / 2 - .03, y - sy / 2, x - sx / 2, y + sy / 2), (x + sx / 2, y - sy / 2, x + sx / 2 + .03, y + sy / 2)): box(q[0], q[1], z - .012, q[2], q[3], z, white)
     quad(lampm, (x - sx / 2, y - sy / 2, z - .006), (x - sx / 2, y + sy / 2, z - .006), (x + sx / 2, y + sy / 2, z - .006), (x + sx / 2, y - sy / 2, z - .006))
@@ -192,19 +192,33 @@ def r_electro():
     with place(-3.02, K + .24):
         box(-.42, -.18, .875, .42, .20, 1.22, steel, .020, 4); box(-.44, -.20, 1.22, .44, .22, 1.27, grey, .012); box(.18, .20, .95, .34, .206, 1.10, dark, .004); cyl((-.2, .20, 1.03), (-.2, .222, 1.03), .03, dark)
     CAMS['a'] = ((0, 6.0, 1.6), (0, -2, 1.25)); CAMS['b'] = ((-.6, 2.0, 1.6), (3.2, -1.6, 1.0)); CAMS['c'] = ((0, 3.0, 1.6), (1.2, 11, 1.4))
+FGL = [(3.05, 4.55, 0, 2.4), (4.75, 9.70, .95, 2.65)]     # 운동치료실과 기능훈련실 사이의 문과 유리
+def fglow(x, face):                           # 유리 너머 옆방의 밝기
+    for a, b, c, d in FGL: o = light('AREA', (x - face * .10, (a + b) / 2, (c + d) / 2), 7 * (b - a), (1, .97, .92), (d - c, b - a)); o.rotation_euler = Vector((face, 0, 0)).to_track_quat('-Z', 'Y').to_euler()
+def r_func():
+    x0, x1, F, K = 14.56, 20.60, 9.94, 2.20
+    floor(14.5, 20.7, 2.1, 10.0, plank); ceiling(x0, x1, K, F)
+    wallrun('y', x0, K, F, 1, FGL); fglow(x0, 1); wallrun('x', F, x0, x1, -1); wallrun('x', K, x0, x1, 1)
+    wins = [(2.9, 5.5), (6.4, 9.0)]
+    wallrun('y', x1, K, F, -1, [(a, b, .95, 2.65) for a, b in wins])
+    for a, b in wins: window('y', x1, -1, a, b, .95, 2.65, 2, .34, 105)
+    sun((-.62, .34, -.62), 4.5)
+    wains('y', x0, K + .01, 2.93, 1); wains('y', x0, 4.67, 9.73, 1, .92); wains('y', x1, K + .01, F - .01, -1, .90); wains('x', K, x0 + .02, x1 - .02, 1)
+    slatwall(16.95, 20.55, F, -1, .95, 2.62); wains('x', F, x0 + .02, 16.95, -1)
+    for y in (3.6, 6.0, 8.4): lamp(17.5, y, H, 2.6, .28, 7)
+    for x in (18.0, 19.6): lamp(x, 9.45, H, .22, .22, 7)
+    CAMS['a'] = ((14.9, 3.4, 1.6), (19.5, 8.0, .9)); CAMS['b'] = ((19.8, 8.6, 1.6), (15, 3.4, 1.0)); CAMS['c'] = ((16.0, 9.0, 1.6), (18.4, 2.4, .9)); CAMS['d'] = ((13.6, 6.6, 1.6), (18.6, 6.6, 1.0))
 def r_exercise():
     x0, x1, F, K = 4.06, 14.44, 10.94, -3.14
     floor(3.9, 14.5, -3.3, 11.0, plank); ceiling(x0, x1, K, F)
-    wallrun('y', x0, K, F, 1, [(3.6, 6.8, 0, 2.4)]); wallrun('y', x1, K, F, -1)
+    wallrun('y', x0, K, F, 1, [(3.6, 6.8, 0, 2.4)]); wallrun('y', x1, K, F, -1, FGL); fglow(x1, -1)
     wins = [(4.7, 7.3), (7.95, 10.55), (11.2, 13.8)]
     wallrun('x', F, x0, x1, -1, [(a, b, .95, 2.65) for a, b in wins]); wallrun('x', K, x0, x1, 1, [(4.3, 6.5, 0, 2.4)])
     for a, b in wins: window('x', F, -1, a, b, .95, 2.65, 2, .42, 120)
     sun((.26, -.74, -.62), 5.5)
     for i in range(3): slatwall(7.45 + i * 3.25, 7.80 + i * 3.25, F, -1, .95, 2.65) if i < 2 else None
     # 벽 허리까지 나무 판, 천장 가장자리 나무 띠
-    for i in range(16):
-        y = K + .01 + i * .84
-        if y + .84 < F: box(x1 - .022, y, .13, x1, y + .832, 1.02, oak, .003, 2)
+    wains('y', x1, K + .01, 2.93, -1); wains('y', x1, 4.67, 9.73, -1, .92); wains('y', x1, 9.75, F - .01, -1)
     for y0, y1 in ((K, 3.5), (6.9, F)):
         n = round((y1 - y0) / .84); k = (y1 - y0) / n
         for i in range(n): box(x0, y0 + i * k, .13, x0 + .022, y0 + (i + 1) * k - .008, 1.02, oak, .003, 2)
@@ -212,7 +226,7 @@ def r_exercise():
         for y in (-1.6, 1.4, 4.6, 7.8): lamp(x, y, H, .30, 1.8, 6.2)
     for q in ((x0, F - .35, x1, F), (x0, K, x1, K + .35)): box(q[0], q[1], H - .16, q[2], q[3], H - .001, white, .006)
     for x in (6.7, 11.9): box(x - .2, 3.0, H - .014, x + .2, 3.4, H, grey, .004, 2)
-    CAMS['a'] = ((5.0, 5.0, 1.6), (12.5, -1, 1.1)); CAMS['b'] = ((8.0, -2.4, 1.6), (9.5, 9, 1.1))
+    CAMS['a'] = ((5.0, 5.0, 1.6), (12.5, -1, 1.1)); CAMS['b'] = ((8.0, -2.4, 1.6), (9.5, 9, 1.1)); CAMS['c'] = ((9.5, 5.5, 1.6), (14.4, 6.2, 1.3))
 def r_hydro():
     x0, x1, F, K = 4.06, 14.44, -3.46, -10.94
     P = (10.30 - 1.8, 10.30 + 1.8, -6.55 - 2.0, -6.55 + 2.0)
@@ -245,7 +259,7 @@ def r_wing():
     for x in (3.6, 7.1, 10.6, 14.1):
         headwall(x, K, 0, 2.3, mon=False, top=1.50); headwall(x, F, 180, 2.1); lamp(x, -17.0, 2.62, .55, .55, 8); lamp(x, -12.5, 2.62, .55, .55, 8)
     for x in (7.1, 10.6, 14.1, 3.6): table(x, -17.05, 90)
-    table(7.1, -12.55, -90)
+    for x in (7.1, 10.6): table(x, -12.55, -90)
     for x in (-2.0, 1.2, 4.4, 7.6, 10.8, 14.0): lamp(x, -14.78, H, 2.0, .28, 7)
     lamp(-2.6, -12.4, H, .6, .6, 8); lamp(-2.6, -17.2, H, .6, .6, 8); lamp(.4, -17.0, H, .6, .6, 8)
     slatwall(-1.55, 1.55, K, 1); slatwall(1.35, 1.75, F, -1, .12, H)
@@ -349,7 +363,7 @@ def join(L, name):
     bpy.context.view_layer.objects.active = L[0]; bpy.ops.object.join(); r = bpy.context.object; r.name = name; return r
 R = [join(L, n) for n, z, L in SPLIT]; SIZE = [z for n, z, L in SPLIT]
 # 껍데기는 방 안쪽을 보는 면만 남긴다
-bm = bmesh.new(); bm.from_mesh(R[0].data); bm.normal_update(); bb = {'electro': (-3.74, 3.74, -10.94, 10.94), 'exercise': (4.06, 14.44, -3.14, 10.94), 'hydro': (4.06, 14.44, -10.94, -3.46), 'wing': (-3.74, 15.84, -18.34, -11.26), 'lab': (-14.84, -4.06, -25.14, -11.26), 'motion': (-14.84, -4.06, -32.34, -25.46), 'corridor': (-7.47, -4.06, -10.94, 10.94)}.get(A.room)
+bm = bmesh.new(); bm.from_mesh(R[0].data); bm.normal_update(); bb = {'electro': (-3.74, 3.74, -10.94, 10.94), 'exercise': (4.06, 14.44, -3.14, 10.94), 'hydro': (4.06, 14.44, -10.94, -3.46), 'func': (14.56, 20.60, 2.20, 9.94), 'wing': (-3.74, 15.84, -18.34, -11.26), 'lab': (-14.84, -4.06, -25.14, -11.26), 'motion': (-14.84, -4.06, -32.34, -25.46), 'corridor': (-7.47, -4.06, -10.94, 10.94)}.get(A.room)
 def drop(f):
     c = f.calc_center_median(); n = f.normal
     if c.z < -.001: return True

@@ -67,9 +67,10 @@ function initGame() {
   buildElectroRoom();     // 전기치료실 (중앙 복도 + 커튼 베이)
   buildExerciseRoom();    // 운동치료실 (트랙·슬링·기구)
   buildHydroRoom();       // 수치료실 (보행 풀 · 전신 풀)
-  buildWing();            // 통합진료실 (복도 끝에 새로 낸 실)
+  buildFuncRoom();        // 기능훈련실 (운동치료실 옆 유리벽 너머)
+  buildWing();            // 통증물리치료실 (복도 끝에 새로 낸 실)
   buildWards();           // 네 실의 구운 방
-  buildLab();             // 스포츠재활·운동검사실 (도수치료실 · 통합진료실과 이어진다)
+  buildLab();             // 스포츠재활·운동검사실 (도수치료실 · 통증물리치료실과 이어진다)
   buildMotionLab();       // 동작분석실 (운동검사실 안쪽)
   buildContactShadows();
   // 반사는 방·장비가 모두 들어온 뒤에 붙인다 (비칠 대상이 있어야 한다)

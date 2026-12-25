@@ -202,8 +202,8 @@ RENDER.buildLights = function (scene, room) {
   // 텍셀이 낭비되고 그림자가 뭉개졌다. 같은 비용으로 해상도가 2배 이상 올라간다.
   const sc = sun.shadow.camera;
   const ZN = (window.GAME && GAME.ZONE) || {};
-  sc.left = -room.w / 2 - 1; sc.right = Math.max(room.w / 2, ZN.wing ? ZN.wing.x1 : 0) + 1;
-  // 안쪽으로 통합진료실이 이어지므로 그만큼 뒤로 늘리고 가운데를 옮긴다
+  sc.left = -room.w / 2 - 1; sc.right = Math.max(room.w / 2, ZN.func ? ZN.func.x1 : 0) + 1;
+  // 안쪽으로 통증물리치료실이 이어지므로 그만큼 뒤로 늘리고 가운데를 옮긴다
   const wz1 = ZN.motion ? ZN.motion.z1 : room.d / 2;
   const midZ = (wz1 - room.d / 2) / 2, halfZ = (wz1 + room.d / 2) / 2;
   sc.top = halfZ + 1; sc.bottom = -halfZ - 1;

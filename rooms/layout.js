@@ -29,10 +29,10 @@ function buildLayout() {
   KIT.portal(Z.hydro.entryX, Z.hydro.wallZ, 0, Z.hydro.entryW,
     ['수치료실', 'Hydrotherapy'], { accent: KIT.ACCENT.hydro });
 
-  // 통합진료실 — 전기치료실 복도 끝 정면
-  KIT.portal(0, d / 2 + 0.10, 0, Z.wing.entryW, ['통합진료실', 'Integrated Clinic'], { accent: KIT.ACCENT.wing });
+  // 통증물리치료실 — 전기치료실 복도 끝 정면
+  KIT.portal(0, d / 2 + 0.10, 0, Z.wing.entryW, ['통증물리치료실', 'Pain Physical Therapy'], { accent: KIT.ACCENT.wing });
 
-  // 전기치료실 사인 — 베이가 시작되는 복도 위 천장에 건다. (안쪽 벽은 통합진료실 문이 쓴다)
+  // 전기치료실 사인 — 베이가 시작되는 복도 위 천장에 건다. (안쪽 벽은 통증물리치료실 문이 쓴다)
   // 출입문으로 들어서면 복도 정면으로 바로 읽힌다.
   const eSign = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.62, 0.16), KIT.wood());
   eSign.position.set(Z.electro.aisleCX, h - 0.36, -3.62);
@@ -228,7 +228,7 @@ function buildShell(w, d, h) {
     s.add(m);
   };
   // 앞벽과 창은 모두 구운 방에 있다. 여기서 또 세우면 창밖을 가린다
-  // 안쪽 벽은 가운데에 통합진료실 문이 나므로 칸막이벽 방식으로 세운다
+  // 안쪽 벽은 가운데에 통증물리치료실 문이 나므로 칸막이벽 방식으로 세운다
   KIT.wallRun({ axis: 'x', at: d / 2 + 0.10, from: -w / 2, to: w / 2,
     openings: [{ c: GAME.ZONE.lab.corrX, w: GAME.ZONE.lab.corrW }, { c: 0, w: GAME.ZONE.wing.entryW }] });
   mkWall(d, -w / 2, 0, Math.PI / 2, wallMatShort);
@@ -307,7 +307,7 @@ function buildShell(w, d, h) {
 
   // 정면(-z): 출입문 좌우. 안쪽(+z): 전 구역. 좌우 외벽: 각 실 창가.
   GAME.addWindow = mkWindow;
-  // 안쪽 벽 너머에는 통합진료실과 운동검사실이 있어 창이 없다. 도수 룸의 창은 구운 방에 들어 있다.
+  // 안쪽 벽 너머에는 통증물리치료실과 운동검사실이 있어 창이 없다. 도수 룸의 창은 구운 방에 들어 있다.
   // 출입문은 구운 방의 유리 미닫이문이다
 
   // 정면 간판 — 도면의 검은 사인. 들어와서 뒤를 돌면 읽힌다.

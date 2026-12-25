@@ -1,8 +1,8 @@
-// rooms/wing.js — 통합진료실 (전기치료실 복도 끝에 새로 낸 실)
+// rooms/wing.js — 통증물리치료실 (전기치료실 복도 끝에 새로 낸 실)
 //
-// 환자 9명(p24~p32)이 있다. 안쪽 벽을 따라 다섯 자리, 앞쪽 벽을 따라 네 자리를 두고
+// 환자 6명이 있다. 안쪽 벽을 따라 다섯 자리, 앞쪽 벽을 따라 네 자리를 두고
 // 가운데로 폭 2m 통로를 낸다. 실 이름을 '응급·의뢰' 라고 쓰면 답을 알려 주는 셈이라
-// 일부러 '통합진료실' 로 부르고, 의뢰해야 하는 환자를 다른 환자와 섞어 앉혔다.
+// 일부러 '통증물리치료실' 로 부르고, 의뢰해야 하는 환자를 다른 환자와 섞어 앉혔다.
 //
 // 오래된 세 실과 달리 원목 바닥·천 커튼·나무 벽으로 따뜻하게 꾸몄다.
 
@@ -15,10 +15,8 @@ function buildWing() {
   const P = (id) => PATIENTS.find((p) => p.id === id);
   // 자리: [환자, x, 줄(back|front), 자세]. 자세가 없으면 침대에 눕는다.
   [
-    ['p28', 0.00, 'back', 'sit'], ['p25', 3.60, 'back'], ['p29', 7.10, 'back'],
-    ['p30', 10.60, 'back'], ['p27', 14.10, 'back'],
-    ['p24', 3.60, 'front', 'sit'], ['p32', 7.10, 'front'],
-    ['p31', 10.60, 'front', 'stand'], ['p26', 14.10, 'front', 'sit'],
+    ['p28', 0.00, 'back', 'sit'], ['p29', 3.60, 'back'], ['p30', 10.60, 'back'],
+    ['p24', 3.60, 'front', 'sit'], ['p27', 7.10, 'front'], ['p26', 14.10, 'front', 'sit'],
   ].forEach(([id, x, row, stance]) => {
     const patient = P(id);
     if (!patient) return;
@@ -32,12 +30,15 @@ function buildWing() {
   [1.80, 5.35, 8.85, 12.35].forEach((x) => wingDrape(x, W.z1 - 1.30, 2.40));
   [5.35, 8.85, 12.35].forEach((x) => wingDrape(x, W.z0 + 1.25, 2.10));
 
-  // 치료사 — 인공관절 환자 무릎 곁, 햄스트링 환자 곁
-  KIT.therapist(3.60 + 0.86, W.backZ - 0.35, -Math.PI / 2, 'handson');
-  KIT.therapist(14.10 - 0.86, W.backZ - 0.25, Math.PI / 2, 'handson');
+  // 비어 있는 치료대
+  WARDS.freeBed(7.10, W.backZ, Math.PI); WARDS.freeBed(14.10, W.backZ, Math.PI); WARDS.freeBed(10.60, W.frontZ, 0);
+
+  // 치료사 — 햄스트링 환자 곁
+  KIT.therapist(7.10 - 0.86, W.frontZ + 0.25, Math.PI / 2, 'handson');
 
   // 기기 대기 자리 — 충격파는 앞벽 왼쪽 구석에 세워 둔다
   KIT.solid(-2.60, W.z0 + 0.55, 0.32, 0.34);
+
   KIT.plant(1.75, W.z0 + 0.55, -1);
   KIT.plant(W.x0 + 0.45, W.z1 - 0.50);
 }
@@ -48,7 +49,7 @@ function buildWingShell(W, h) {
   const w = W.x1 - W.x0, cx = (W.x0 + W.x1) / 2, d = W.z1 - W.z0, cz = (W.z0 + W.z1) / 2;
 
   const title = new THREE.Mesh(new THREE.PlaneGeometry(2.05, 0.56),
-    printedMat(makeSignCanvas('통합진료실', 'Integrated Clinic', KIT.ACCENT.wing, 640, 176),
+    printedMat(makeSignCanvas('통증물리치료실', 'Pain Physical Therapy', KIT.ACCENT.wing, 640, 176),
       { roughness: 0.45, envMapIntensity: 1.0 }));
   title.position.set(0, h - 0.62, W.z1 - 0.24);
   title.rotation.y = Math.PI;

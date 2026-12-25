@@ -34,8 +34,8 @@ const TREADMILL_BELT_Y = 0.20;
 // 그 앞(−x)에 선다 — 기구와 사람을 따로 적어 두면 한쪽만 옮겼을 때
 // 밴드를 허공에서 당기는 사람이 된다.
 //
-// 거울 벽은 이미 꽉 차 있다: 거울 z −6.8~−0.8, 덤벨 랙 z −0.15~1.55,
-// 늑목 z 0.85~3.15. 남은 곳은 거울 북쪽 끝의 바닥뿐이라 벽걸이가 아니라
+// 거울 벽은 이미 꽉 차 있다: 기능훈련실 유리벽과 문 z −9.7~−3.0, 거울 z −2.65~−0.45, 덤벨 랙 z −0.15~1.55,
+// 늑목 z 0.85~3.15. 남은 곳은 거울 앞의 바닥뿐이라 벽걸이가 아니라
 // 세워 두는 타워로 만들었다. 여기 서면 정면이 거울이라 자기 어깨 높이를
 // 보면서 밴드를 당기게 된다 — 자세 재교육과 근력운동이 한자리에서 된다.
 const BAND_P21 = [13.05, -1.55];    // 환자가 서는 자리
@@ -114,9 +114,9 @@ function buildWalkTrack(TRK) {
 // 환자가 자기 자세를 보며 운동하는 용도라 실제로 이만큼 크다.
 function buildBigMirror() {
   const s = GAME.scene;
-  const MIR_W = 6.0, MIR_H = 2.2, MIR_Y = 1.35;
+  const MIR_W = 2.2, MIR_H = 2.2, MIR_Y = 1.35;
   const MIR_X = GAME.ROOM.w / 2 - 0.12;
-  const MIR_Z = -3.8;
+  const MIR_Z = -1.55;   // 밴드 운동 자리 앞. 나머지 벽은 기능훈련실이 보이는 유리벽이다
 
   // 프레임은 테두리 4개로 짠다. 판 하나로 두면 그 판이 거울면을 덮어버린다.
   const frameMat = KIT.std(0x8fa5b2, { metalness: 0.6, roughness: 0.35, envMapIntensity: 1.2 });
@@ -146,7 +146,7 @@ function buildBigMirror() {
   barre.rotation.x = Math.PI / 2;
   barre.position.set(MIR_X - 0.16, 0.92, MIR_Z);
   s.add(barre);
-  [-2.6, 0, 2.6].forEach((oz) => {
+  [-0.8, 0.8].forEach((oz) => {
     const brk = new THREE.Mesh(KIT.sbox(0.16, 0.04, 0.04), barreMat);
     brk.position.set(MIR_X - 0.09, 0.92, MIR_Z + oz);
     s.add(brk);

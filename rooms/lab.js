@@ -1,6 +1,6 @@
 // rooms/lab.js — 스포츠재활·운동검사실과 동작분석실
 //
-// 운동검사실은 도수치료실 복도 끝과 통합진료실 옆문, 두 곳에서 들어온다. 검사하면서 운동하는 방이다.
+// 운동검사실은 도수치료실 복도 끝과 통증물리치료실 옆문, 두 곳에서 들어온다. 검사하면서 운동하는 방이다.
 //   p33 계측 트레드밀 — 심전도 감시 + 보행 분석      p34 검사용 자전거 — 호흡가스 마스크를 쓴 운동부하검사
 //   p35 등속성 근력 검사기 — 표면 근전도(EMG)        그 옆은 등속성 운동 장비
 // 안쪽 문을 지나면 동작분석실이다. p36 균형 검사, 지면반력판이 든 보행로, 카메라 여덟 대가 있다.
@@ -148,7 +148,7 @@ LAB.live = (o) => { o.userData.noBatch = true; return o; };
 
 function labShell(L, M) {
   const s = GAME.scene, h = GAME.ROOM.h, K = LAB.mats();
-  // 통합진료실과 나누는 벽, 동작분석실과 나누는 벽
+  // 통증물리치료실과 나누는 벽, 동작분석실과 나누는 벽
   KIT.wallRun({ axis: 'z', at: L.x1, from: L.z0, to: L.z1, openings: [{ c: L.doorZ, w: L.doorW }], skirt: false, mat: KIT.std(0xdbdcd8, { roughness: 0.9, envMapIntensity: 0.7 }) });
   KIT.wallRun({ axis: 'x', at: (L.z1 + M.z0) / 2, from: L.x0, to: L.x1, openings: [{ c: M.doorX, w: M.doorW }], skirt: false });
   const lab = ['스포츠재활·운동검사실', 'Sports Rehab & Exercise Testing'];

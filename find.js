@@ -77,8 +77,9 @@ FIND.ROOMS = [
   { id: 'electro', name: '전기치료실', keys: ['물리치료실', '전치실', 'Electrotherapy'], at: [0, -4.2, Math.PI] },
   { id: 'manual', name: '도수치료실', keys: ['매뉴얼', 'Manual Therapy'], at: [-5.75, -8.2, Math.PI] },
   { id: 'exercise', name: '운동치료실', keys: ['재활운동실', '헬스장', 'Exercise Therapy'], at: [5.3, -5.2, -Math.PI / 2] },
+  { id: 'func', name: '기능훈련실', keys: ['일상동작훈련', '작업치료실', '계단 훈련', '조리대', 'ADL', 'Functional Training'], at: [15.5, -3.9, Math.PI * 0.70] },
   { id: 'hydro', name: '수치료실', keys: ['풀장', '수영장', '물치료', 'Hydrotherapy'], at: [0, 0, Math.PI] },
-  { id: 'wing', name: '통합진료실', keys: ['진료실', 'Integrated Clinic'], at: [-0.6, 13.0, -Math.PI * 0.62] },
+  { id: 'wing', name: '통증물리치료실', keys: ['통합진료실', '진료실', '통합치료실', '기능통합치료실', 'Pain Physical Therapy'], at: [-0.6, 13.0, -Math.PI * 0.62] },
   { id: 'lab', name: '스포츠재활·운동검사실', keys: ['운동부하검사실', '운동검사실', '부하검사', '등속성', '근전도', 'EMG', 'Sports'], at: [-6.0, 12.4, Math.PI * 0.72] },
   { id: 'motion', name: '동작분석실', keys: ['보행분석', '균형검사', '점프', 'Motion'], at: [-6.6, 26.4, Math.PI * 0.70] },
 ];

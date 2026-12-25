@@ -52,8 +52,8 @@ MOTION.TASK = {
 // 벽 너머나 등 뒤에 있는 마흔 명까지 매번 그리게 된다. 방끼리 보이는 관계도 함께 따진다.
 MOTION.SEES = {
   lab: ['lab', 'motion', 'wing', 'corridor', 'electro', 'manual'], motion: ['motion', 'lab', 'corridor', 'wing', 'electro'], wing: ['wing', 'lab', 'motion', 'electro', 'corridor'],
-  corridor: ['corridor', 'manual', 'electro', 'lab', 'motion', 'exercise'], manual: ['manual', 'corridor', 'electro', 'lab'], electro: ['electro', 'corridor', 'exercise', 'hydro', 'wing', 'lab'],
-  exercise: ['exercise', 'hydro', 'electro', 'corridor'], hydro: ['hydro', 'exercise', 'electro'],
+  corridor: ['corridor', 'manual', 'electro', 'lab', 'motion', 'exercise'], manual: ['manual', 'corridor', 'electro', 'lab'], electro: ['electro', 'corridor', 'exercise', 'func', 'hydro', 'wing', 'lab'],
+  exercise: ['exercise', 'func', 'hydro', 'electro', 'corridor'], hydro: ['hydro', 'exercise', 'func', 'electro'], func: ['func', 'exercise', 'hydro', 'electro'],
 };
 MOTION.hidden = function (P, at) {           // 몸의 왼쪽 끝부터 오른쪽 끝까지 다섯 곳이 모두 벽에 가리면 안 보이는 것이다
   const W = RENDER.walls; if (!W || !W.length) return false;

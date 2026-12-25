@@ -63,10 +63,12 @@ GAME.ZONE = {
   // 수치료실 — 운동치료실 안쪽 끝을 가로벽으로 막아 만든 풀 룸
   //   · 보행 풀(1인풀 수중 트레드밀) — 충남대병원 '보행 풀 치료 프로그램'
   //   · 전신 풀 — 바닥을 도려내 앉힌 수조. 할리윅·바트라가츠·왓수용
-  // 통합진료실 — 전기치료실 복도 끝(안쪽 벽)을 뚫고 이어 낸 실 (rooms/wing.js)
+  // 기능훈련실 — 운동치료실 오른쪽 벽에 유리로 붙인 실 (rooms/func.js). 문은 doorZ, 유리는 glass 구간이다
+  func: { x0: 14.50, x1: 20.66, z0: -10.00, z1: -2.14, doorZ: -3.80, doorW: 1.50, glass: [-9.70, -4.75], sill: 0.95, top: 2.65 },
+  // 통증물리치료실 — 전기치료실 복도 끝(안쪽 벽)을 뚫고 이어 낸 실 (rooms/wing.js)
   // 전기치료실 폭의 왼쪽 끝(-3.9)부터 +x 로 뻗는다. 그 옆 -x 자리는 스포츠재활·운동검사실이 쓴다.
   wing: { x0: -3.90, x1: 15.90, z0: 11.20, z1: 18.40, entryW: 2.20, backZ: 17.05, frontZ: 12.55 },
-  // 스포츠재활·운동검사실 — 도수치료실 복도 끝(안쪽 벽)과 통합진료실 옆벽, 두 곳에서 들어간다 (rooms/lab.js)
+  // 스포츠재활·운동검사실 — 도수치료실 복도 끝(안쪽 벽)과 통증물리치료실 옆벽, 두 곳에서 들어간다 (rooms/lab.js)
   lab: { x0: -14.90, x1: -3.90, z0: 11.20, z1: 25.20, doorZ: 14.80, doorW: 1.80, corrX: -5.75, corrW: 1.80 },
   // 동작분석실 — 운동검사실 안쪽 (rooms/lab.js)
   motion: { x0: -14.90, x1: -3.90, z0: 25.40, z1: 32.40, doorX: -6.60, doorW: 2.00 },
@@ -99,9 +101,10 @@ GAME.ZONE = {
     [-2.75, 6.40, 2], [2.75, 6.40, 2],
     [0, -8.60, 2], [0, -4.00, 1], [0, 7.60, 2],                                 // 전기 복도 앞뒤
     [5.60, -4.60, 0], [11.60, -4.60, 1], [5.60, 1.40, 1], [11.60, 1.40, 0],     // 운동 4구역
+    [17.40, -4.30, 0], [17.40, -7.70, 1],                                       // 기능훈련실
     [8.30, -8.20, 1], [6.60, -10.10, 2], [11.30, -10.10, 2],                    // 운동 앞쪽 열
     [5.90, 6.30, 0], [10.60, 6.40, 1], [8.30, 9.60, 2],                         // 수치료실 (풀 2기)
-    [0.60, 14.75, 0], [8.40, 14.75, 0], [13.80, 14.75, 2],                      // 통합진료실
+    [0.60, 14.75, 0], [8.40, 14.75, 0], [13.80, 14.75, 2],                      // 통증물리치료실
     [-9.40, 14.60, 0], [-9.40, 21.40, 0], [-9.40, 28.90, 0],                    // 운동검사실 둘 · 동작분석실
   ],
 };
@@ -145,8 +148,9 @@ KIT.ACCENT = {
   manual: '#4bb3a6',     // 도수치료실 — 청록
   electro: '#5aa9e6',    // 전기치료실 — 하늘
   exercise: '#7bc86c',   // 운동치료실 — 연두
+  func: '#b48ac2',       // 기능훈련실 — 연보라
   hydro: '#49c6e5',      // 수치료실 — 물빛
-  wing: '#e8b36a',       // 통합진료실 — 호박색
+  wing: '#e8b36a',       // 통증물리치료실 — 호박색
   lab: '#e06a62',        // 스포츠재활·운동검사실 — 산호색
   info: '#e0a83c',       // 안내·주의
 };
@@ -535,11 +539,11 @@ KIT.wallSolid = function (cx, cz, hw, hd) {
 // 걸어 다닐 수 있는 네모들 — 방과 문. 방을 옮기면 여기도 저절로 따라간다.
 GAME.walkRects = function () {
   if (GAME._walk) return GAME._walk;
-  const R = GAME.ROOM, Z = GAME.ZONE, W = Z.wing, L = Z.lab, M = Z.motion, m = 0.4;
+  const R = GAME.ROOM, Z = GAME.ZONE, W = Z.wing, L = Z.lab, M = Z.motion, F = Z.func, m = 0.4;
   const room = (x0, x1, z0, z1) => ({ x0: x0 + m, x1: x1 - m, z0: z0 + m, z1: z1 - m });
   const door = (x, z, hx, hz) => ({ x0: x - hx, x1: x + hx, z0: z - hz, z1: z + hz });
   return (GAME._walk = [
-    room(-R.w / 2, R.w / 2, -R.d / 2, R.d / 2), room(W.x0, W.x1, W.z0, W.z1), room(L.x0, L.x1, L.z0, L.z1), room(M.x0, M.x1, M.z0, M.z1),
+    room(-R.w / 2, R.w / 2, -R.d / 2, R.d / 2), room(W.x0, W.x1, W.z0, W.z1), room(L.x0, L.x1, L.z0, L.z1), room(M.x0, M.x1, M.z0, M.z1), room(F.x0, F.x1, F.z0, F.z1), door(F.x0, F.doorZ, 0.8, F.doorW / 2 - 0.25),
     door(0, W.z0 - 0.1, W.entryW / 2 - 0.25, 0.8), door(L.corrX, L.z0 - 0.1, L.corrW / 2 - 0.25, 0.8),
     door(L.x1, L.doorZ, 0.8, L.doorW / 2 - 0.25), door(M.doorX, (L.z1 + M.z0) / 2, M.doorW / 2 - 0.25, 0.8),
   ]);
@@ -549,6 +553,7 @@ GAME.roomAt = function (x, z) {
   const Z = GAME.ZONE;
   if (z > Z.motion.z0 - 0.1) return 'motion';
   if (z > Z.wing.z0 - 0.1) return x < Z.lab.x1 ? 'lab' : 'wing';
+  if (x > Z.func.x0) return 'func';
   if (x < Z.manual.corrWall) { let k = 0; Z.manual.roomZ.forEach((c, i) => { if (Math.abs(c - z) < Math.abs(Z.manual.roomZ[k] - z)) k = i; }); return 'manual' + k; }
   if (x < Z.divM) return 'corridor';
   if (x < Z.divE) return 'electro';
