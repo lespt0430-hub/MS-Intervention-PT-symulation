@@ -108,11 +108,11 @@ RENDER.createRenderer = function (container) {
   // 직접광을 줄이고 환경광으로 옮긴 뒤로는 예전 노출(0.72)이면 방 전체가
   // 어둡게 가라앉는다. 광원이 점점이 박혀 있지 않으니 노출을 올려도
   // 예전처럼 특정 지점만 하얗게 타지 않는다.
-  renderer.toneMappingExposure = 1.02;
+  renderer.toneMappingExposure = 1.06;
   // A small display-grade color correction restores the local contrast that
   // gets flattened by the bright clinical environment map. It is effectively
   // free compared with another WebGL post-processing pass.
-  renderer.domElement.style.filter = 'contrast(1.04) saturate(1.035)';
+  renderer.domElement.style.filter = 'contrast(1.02) saturate(1.02)';
   container.appendChild(renderer.domElement);
   RENDER.maxAniso = Math.min(renderer.capabilities.getMaxAnisotropy(), q.aniso);
   return renderer;
@@ -132,7 +132,7 @@ RENDER._studioEnvScene = function () {
 
   // 바깥 껍데기 — 사방에서 되돌아오는 은은한 반사광
   const shell = new THREE.Mesh(box, new THREE.MeshStandardMaterial({
-    color: 0xeceae6, roughness: 1, metalness: 0, side: THREE.BackSide,
+    color: 0xf6f0e6, roughness: 1, metalness: 0, side: THREE.BackSide,
   }));
   shell.scale.set(34, 11, 34);
   scene.add(shell);
@@ -153,15 +153,15 @@ RENDER._studioEnvScene = function () {
   // 대부분이라 환경광이 조금만 세도 통째로 날아간다.
   //
   // 천장 전체를 덮는 대형 소프트박스 — 그림자를 부드럽게 만드는 주역
-  panel(1.70, 1.70, 1.75, 30, 0.4, 30, 0, 5.2, 0);
+  panel(1.86, 1.80, 1.70, 30, 0.4, 30, 0, 5.2, 0);
   // 창 쪽(-x)에서 들어오는 시원한 낮빛
-  panel(1.30, 1.45, 1.70, 0.4, 6, 22, -15, 2.0, 0);
+  panel(1.62, 1.55, 1.42, 0.4, 6, 22, -15, 2.0, 0);
   // 반대편(+x)은 벽에서 되돌아오는 따뜻한 반사광 — 좌우 색온도가 갈려야
   // 물체에 입체감이 생긴다. 양쪽을 같은 색으로 두면 평평해 보인다.
-  panel(1.10, 0.95, 0.80, 0.4, 5, 20, 15, 1.6, 0);
+  panel(1.25, 1.04, 0.80, 0.4, 5, 20, 15, 1.6, 0);
   // 앞뒤로도 약하게 채워 어느 방향을 봐도 어두운 면이 생기지 않게
-  panel(0.75, 0.75, 0.80, 20, 4, 0.4, 0, 1.8, -15);
-  panel(0.75, 0.75, 0.80, 20, 4, 0.4, 0, 1.8, 15);
+  panel(0.90, 0.83, 0.72, 20, 4, 0.4, 0, 1.8, -15);
+  panel(0.90, 0.83, 0.72, 20, 4, 0.4, 0, 1.8, 15);
 
   return scene;
 };
@@ -189,24 +189,29 @@ RENDER.buildLights = function (scene, room) {
   // 바닥 반사 + 하늘광 채움.
   // 아랫빛을 따뜻하게(리놀륨 바닥에서 튀어오르는 빛) 두면 위아래 색온도가 갈려
   // 단조로운 흰 실내에 깊이가 생긴다.
-  const hemi = new THREE.HemisphereLight(0xe8f2fc, 0xd6c9b4, q.hemi);
+  const hemi = new THREE.HemisphereLight(0xfff4e4, 0xdcc6a6, q.hemi);
   scene.add(hemi);
   RENDER.fill = hemi;
 
   // 창으로 들어오는 낮빛 — 방향성 그림자로 물체를 바닥에 붙여준다
-  const sun = new THREE.DirectionalLight(0xfff3e6, q.sun);
+  const sun = new THREE.DirectionalLight(0xffe7c6, q.sun);
   sun.position.set(9, 14, 5);
   sun.castShadow = true;
   sun.shadow.mapSize.set(q.shadow, q.shadow);
   // 그림자 카메라를 방 크기에 딱 맞춘다. r128 버전은 32×32m를 덮어서
   // 텍셀이 낭비되고 그림자가 뭉개졌다. 같은 비용으로 해상도가 2배 이상 올라간다.
   const sc = sun.shadow.camera;
-  sc.left = -room.w / 2 - 1; sc.right = room.w / 2 + 1;
-  sc.top = room.d / 2 + 1; sc.bottom = -room.d / 2 - 1;
-  sc.near = 0.5; sc.far = 50;
+  const ZN = (window.GAME && GAME.ZONE) || {};
+  sc.left = -room.w / 2 - 1; sc.right = Math.max(room.w / 2, ZN.wing ? ZN.wing.x1 : 0) + 1;
+  // 안쪽으로 통합진료실이 이어지므로 그만큼 뒤로 늘리고 가운데를 옮긴다
+  const wz1 = ZN.motion ? ZN.motion.z1 : room.d / 2;
+  const midZ = (wz1 - room.d / 2) / 2, halfZ = (wz1 + room.d / 2) / 2;
+  sc.top = halfZ + 1; sc.bottom = -halfZ - 1;
+  sun.position.z += midZ;
+  sc.near = 0.5; sc.far = 60;
   sun.shadow.bias = -0.0006;
   sun.shadow.normalBias = 0.02;
-  sun.target.position.set(0, 0, 0);
+  sun.target.position.set(0, 0, midZ);
   scene.add(sun.target);
   scene.add(sun);
   RENDER.sun = sun;
@@ -237,7 +242,7 @@ RENDER._addCeilingLights = function (scene, room) {
   // 감쇠(decay)를 물리값 2보다 낮춰 낙차를 완만하게 두면, 광원 수가 적어도
   // 빛이 넓게 퍼져 바닥에 밝은 점이 도드라지지 않는다.
   list.forEach(([x, z]) => {
-    const light = new THREE.PointLight(0xf6f9ff, q.ceilingIntensity, 22, 1.35);
+    const light = new THREE.PointLight(0xffefd8, q.ceilingIntensity, 22, 1.35);
     light.position.set(x, room.h - 0.55, z);
     scene.add(light);
     RENDER.ceilingLights.push(light);
@@ -528,14 +533,7 @@ RENDER.buildComposer = function (renderer, scene, camera) {
   // GTAO는 뺐다. 픽셀마다 표본 16개를 도는 비싼 패스인데, 이미 접촉면마다
   // 구워 둔 그림자 데칼(RENDER.aoDecal)이 같은 역할을 공짜로 하고 있었다.
   // 둘을 겹쳐 놓으니 가구 밑이 필요 이상으로 시커멓기까지 했다.
-  if (q.post === 'bloom') {
-    // 형광등 패널·창을 은은하게 번지게.
-    // 임계값은 톤매핑 前 선형 HDR 값 기준이다. 낮게 두면 조명을 정면으로 받는
-    // 흰 명패·시트까지 광원으로 오인해 글자가 날아간다.
-    const bloom = new TX.UnrealBloomPass(new THREE.Vector2(w, h), 0.12, 0.6, 1.4);
-    composer.addPass(bloom);
-    RENDER.bloom = bloom;
-  }
+  // 빛 번짐(bloom)은 쓰지 않는다. 구운 방의 흰 벽·시트까지 광원으로 오인해 화면이 뿌예진다.
 
   composer.addPass(new TX.SMAAPass());
   // 톤매핑·sRGB 변환은 여기서 한 번만. (렌더타깃에 그릴 때는 셰이더가
@@ -558,6 +556,14 @@ RENDER.setSize = function (renderer, camera) {
 // 인체, 투명한 물·유리, 반사면, 사용자 지정 셰이더/동작은 제외한다.
 RENDER.batchStatic = function (scene) {
   scene.updateMatrixWorld(true);
+  // 시야를 막는 벽을 적어 둔다 — 벽 뒤의 사람을 그리지 않는 데 쓴다(MOTION.cull)
+  RENDER.walls = [];
+  scene.traverseVisible((o) => {
+    if (o.type !== 'Mesh' || o.isInstancedMesh || !o.geometry || !/^(Rounded)?BoxGeometry$/.test(o.geometry.type) || !o.material || o.material.transparent) return;
+    for (let p = o; p; p = p.parent) if (p.userData.noBatch) return;
+    const b = new THREE.Box3().setFromObject(o), d = b.getSize(new THREE.Vector3());
+    if (d.y > 2 && b.min.y < 0.3 && Math.min(d.x, d.z) < 0.4 && Math.max(d.x, d.z) > 0.6) RENDER.walls.push(b);
+  });
   const groups = new Map();
   const position = new THREE.Vector3();
   scene.traverseVisible((mesh) => {
@@ -569,7 +575,7 @@ RENDER.batchStatic = function (scene) {
         mesh.matrixWorld.determinant() <= 0) return;
     // 사용자 정의 판·물결·로프·잎은 자체 좌표 규약을 쓰는 경우가 있어
     // 통합 대상에서 제외한다. 가구를 이루는 표준 입체만 합쳐도 효과는 충분하다.
-    if (!['BoxGeometry', 'RoundedBoxGeometry', 'CylinderGeometry', 'SphereGeometry']
+    if (!['BoxGeometry', 'RoundedBoxGeometry', 'CylinderGeometry', 'SphereGeometry', 'TorusGeometry', 'CapsuleGeometry']
         .includes(mesh.geometry.type)) return;
     let parent = mesh;
     while (parent) {
@@ -584,15 +590,15 @@ RENDER.batchStatic = function (scene) {
     position.setFromMatrixPosition(mesh.matrixWorld);
     const signature = keys.map((k) => k + ':' + attrs[k].itemSize).join(',');
     const key = [mesh.material.uuid, mesh.castShadow, mesh.receiveShadow,
-      mesh.renderOrder, mesh.layers.mask, Math.floor(position.x / 4),
-      Math.floor(position.z / 4), signature].join('|');
+      mesh.renderOrder, mesh.layers.mask, Math.floor(position.x / 8),
+      Math.floor(position.z / 8), window.GAME && GAME.roomAt ? GAME.roomAt(position.x, position.z) : '', signature].join('|');
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(mesh);
   });
   let parts = 0, batches = 0;
   const retired = new Set();
   for (const meshes of groups.values()) {
-    if (meshes.length < 3) continue;
+    if (meshes.length < 2) continue;
     const first = meshes[0], keys = Object.keys(first.geometry.attributes);
     const vertices = meshes.reduce((n, m) => n + m.geometry.attributes.position.count, 0);
     const indexCount = meshes.reduce((n, m) => n + (m.geometry.index ?
@@ -642,6 +648,28 @@ RENDER.batchStatic = function (scene) {
   return RENDER.batchStats;
 };
 
+// 다른 방의 물건은 그 방이 보이는 자리에서만 그린다. 화면에서 몇 픽셀도 안 되는 작은 물건도 뺀다.
+// 벽·바닥·천장처럼 큰 것은 건드리지 않는다(반지름 3.2m 이상).
+RENDER.cullStatic = function (scene, camera, renderer) {
+  if (!window.MOTION || !MOTION.SEES || !GAME.roomAt || !GAME.player) return;
+  if (RENDER._cullScene !== scene) {
+    RENDER._cullScene = scene; const L = RENDER._cull = [];
+    scene.traverseVisible((o) => {
+      if (o.type !== 'Mesh' || o.isInstancedMesh || !o.geometry || o.children.length) return;
+      for (let p = o; p; p = p.parent) if (p.isBone || p.userData.noBatch || p.userData.cz !== undefined) return;
+      if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
+      const s = o.geometry.boundingSphere.clone().applyMatrix4(o.matrixWorld);
+      if (!(s.radius < 3.2)) return;
+      const bb = new THREE.Box3().setFromObject(o); if (bb.max.y - bb.min.y > 1.9 || bb.max.y > 2.7) return;   // 벽 조각과 문 위 벽을 빼면 너머가 비친다
+      L.push({ o, x: s.center.x, y: s.center.y, z: s.center.z, r: s.radius, room: GAME.roomAt(s.center.x, s.center.z).replace(/\d+$/, '') });
+    });
+  }
+  const all = renderer.shadowMap.needsUpdate, c = camera.position, here = GAME.roomAt(GAME.player.x, GAME.player.z).replace(/\d+$/, ''), sees = MOTION.SEES[here];
+  for (const e of RENDER._cull) {
+    const d = Math.hypot(e.x - c.x, e.y - c.y, e.z - c.z);
+    e.o.visible = all || ((!sees || sees.includes(e.room)) && e.r > d * (e.room === here ? 0.005 : 0.012));
+  }
+};
 RENDER.invalidateShadows = function (renderer) {
   renderer.shadowMap.needsUpdate = true;
 };
@@ -652,6 +680,7 @@ RENDER.render = function (renderer, scene, camera) {
     RENDER._preparedScene = scene;
     RENDER.invalidateShadows(renderer);
   }
+  RENDER.cullStatic(scene, camera, renderer);
   if (RENDER.composer) RENDER.composer.render();
   else renderer.render(scene, camera);
 };

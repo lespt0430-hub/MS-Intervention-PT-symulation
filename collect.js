@@ -97,7 +97,7 @@ COLLECT.buildRow = function (patient, record, who) {
     txChosen: txNames.join(' / '),
     examCount: (record.performed || []).length,
     examMissed: missed.length,
-    chatTurns: (record.chat || []).filter((m) => m.role === 'student').length,
+    chatTurns: (record.chat || []).filter((m) => m.role === 'user').length,
   };
 };
 

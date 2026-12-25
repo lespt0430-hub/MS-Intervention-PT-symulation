@@ -13,6 +13,7 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
@@ -78,26 +79,21 @@ class CDP {
   }
 }
 
-// 게임과 같은 규칙으로 격자 채우기. 셀 20cm.
-function flood(room, boxes, start) {
-  const S = 0.2;
-  const nx = Math.round(room.w / S), nz = Math.round(room.d / S);
+// 게임과 같은 규칙으로 격자 채우기. 셀 20cm. rects = GAME.walkRects()
+function flood(rects, boxes, start) {
+  const S = 0.2, x0 = Math.min(...rects.map((r) => r.x0)) - 1, x1 = Math.max(...rects.map((r) => r.x1)) + 1, z0 = Math.min(...rects.map((r) => r.z0)) - 1, z1 = Math.max(...rects.map((r) => r.z1)) + 1;
+  const nx = Math.round((x1 - x0) / S), nz = Math.round((z1 - z0) / S);
   const idx = (i, j) => j * nx + i;
-  const toX = (i) => -room.w / 2 + (i + 0.5) * S;
-  const toZ = (j) => -room.d / 2 + (j + 0.5) * S;
+  const toX = (i) => x0 + (i + 0.5) * S;
+  const toZ = (j) => z0 + (j + 0.5) * S;
   const blocked = new Uint8Array(nx * nz);
-  for (let j = 0; j < nz; j++) {
-    for (let i = 0; i < nx; i++) {
-      const x = toX(i), z = toZ(j);
-      if (Math.abs(x) > room.w / 2 - 0.4 || Math.abs(z) > room.d / 2 - 0.4) { blocked[idx(i, j)] = 1; continue; }
-      for (const b of boxes) {
-        if (Math.abs(x - b.cx) < b.hw && Math.abs(z - b.cz) < b.hd) { blocked[idx(i, j)] = 1; break; }
-      }
-    }
+  for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+    const x = toX(i), z = toZ(j);
+    if (!rects.some((r) => x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1) || boxes.some((b) => Math.abs(x - b.cx) < b.hw && Math.abs(z - b.cz) < b.hd)) blocked[idx(i, j)] = 1;
   }
   const seen = new Uint8Array(nx * nz);
-  const si = Math.round((start.x + room.w / 2) / S - 0.5);
-  const sj = Math.round((start.z + room.d / 2) / S - 0.5);
+  const si = Math.round((start.x - x0) / S - 0.5);
+  const sj = Math.round((start.z - z0) / S - 0.5);
   if (blocked[idx(si, sj)]) throw new Error('출발 지점이 막혀 있습니다');
   const q = [[si, sj]];
   seen[idx(si, sj)] = 1;
@@ -118,10 +114,11 @@ function flood(room, boxes, start) {
 
 async function main() {
   const { srv, port } = await serve();
-  const profile = path.join(here, 'out', 'chrome-reach');
+  const profile = path.join(os.tmpdir(), 'pt-chrome-reach')   // 외장 디스크가 느려도 멈추지 않게;
   fs.rmSync(profile, { recursive: true, force: true });
-  const dbg = 9335;
-  const chrome = spawn(chromePath(), [
+  // PT_DBG 를 주면 이미 떠 있는 크롬을 쓴다 (느린 PC용)
+  const dbg = process.env.PT_DBG || 9335;
+  const chrome = process.env.PT_DBG ? { kill() {} } : spawn(chromePath(), [
     '--headless=new', `--remote-debugging-port=${dbg}`, `--user-data-dir=${profile}`,
     '--window-size=900,600', '--mute-audio', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
     '--no-first-run', '--no-default-browser-check', '--disable-extensions', 'about:blank',
@@ -138,9 +135,17 @@ async function main() {
   const ws = new WebSocket(wsUrl);
   await new Promise((r) => ws.addEventListener('open', r));
   const cdp = new CDP(ws);
+  await cdp.send('Page.enable');
+  // 확인창이 뜨면 그 뒤 명령이 모두 멈추므로 스스로 닫는다
+  ws.addEventListener('message', (ev) => {
+    if (JSON.parse(ev.data).method === 'Page.javascriptDialogOpening') cdp.send('Page.handleJavaScriptDialog', { accept: true }).catch(() => {});
+  });
   await cdp.send('Runtime.enable');
   await cdp.send('Page.navigate', { url: `http://127.0.0.1:${port}/` });
-  await sleep(3000);
+  for (let i = 0; i < 60; i++) {
+    await sleep(500);
+    if (await cdp.eval(`document.readyState === 'complete' && typeof UI !== 'undefined'`)) break;
+  }
   await cdp.eval(`(()=>{
     document.getElementById('inp-class').value='점검'; document.getElementById('inp-sid').value='00000000';
     document.getElementById('inp-name').value='점검';
@@ -156,29 +161,31 @@ async function main() {
   if (!ready) { chrome.kill(); srv.close(); throw new Error('장면이 준비되지 않았습니다'); }
 
   const data = await cdp.eval(`({
-    room: GAME.ROOM,
+    rects: GAME.walkRects(),
     start: { x: GAME.player.x, z: GAME.player.z },
     obstacles: GAME.obstacles.map(o => ({cx:o.cx,cz:o.cz,hw:o.hw,hd:o.hd})),
     beds: GAME.beds.map(b => ({id:b.patient.id, name:b.patient.name, cx:b.cx, cz:b.cz, hw:b.hw, hd:b.hd})),
     roster: PATIENTS.map(p => p.id),
   })`);
-  chrome.kill(); srv.close();
 
   const boxes = data.obstacles.concat(data.beds.map((b) => ({ cx: b.cx, cz: b.cz, hw: b.hw, hd: b.hd })));
-  const cells = flood(data.room, boxes, data.start);
+  const cells = flood(data.rects, boxes, data.start);
   console.log('걸어 다닐 수 있는 넓이:', (cells.length * 0.04).toFixed(1), 'm²');
 
   let bad = 0;
   const seenIds = new Set();
-  data.beds.forEach((b) => {
+  for (const b of data.beds) {
     if (seenIds.has(b.id)) { console.log('  ✗ 중복 등록:', b.id, b.name); bad++; }
     seenIds.add(b.id);
     // 게임의 판정 반경 2.6m 안에 닿을 수 있는 칸이 있어야 한다
-    const ok = cells.some(([x, z]) => Math.hypot(x - b.cx, z - b.cz) < 2.6);
+    // (벽 너머에서 닿는 칸은 치지 않는다)
+    const near = cells.filter(([x, z]) => Math.hypot(x - b.cx, z - b.cz) < 2.6);
+    const ok = near.length && await cdp.eval(`${JSON.stringify(near)}.some(([x, z]) => GAME.roomAt(x, z) === GAME.roomAt(${b.cx}, ${b.cz}))`);
     console.log((ok ? '  ✓ ' : '  ✗ ') + b.id + ' ' + b.name +
       '  (' + b.cx.toFixed(2) + ', ' + b.cz.toFixed(2) + ')');
     if (!ok) bad++;
-  });
+  }
+  chrome.kill(); srv.close();
   // 배치 누락 점검 — 데이터에는 있는데 어느 실에도 세우지 않은 환자를 잡는다.
   // 인원수를 상수로 박아 두면 환자를 늘릴 때마다 테스트가 먼저 깨진다.
   const missing = data.roster.filter((id) => !seenIds.has(id));

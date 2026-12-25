@@ -1,36 +1,42 @@
-// rooms/manual.js — ManualRoom : 도수치료실 (프라이빗 룸 4개 + 안쪽 복도)
+// rooms/manual.js — ManualRoom : 도수치료실 (독립된 방 다섯 개 + 안쪽 복도)
 //
-// '도수치료실 내부도면' 기준.
-//   · 복도 한 줄을 두고 그 바깥쪽으로 독립된 방 4개가 나란히 붙는다
-//   · 방마다: 도수치료 전용 베드(남색 레자) 1대 · 머리맡 협탁 + 탁상 조명 ·
-//             문 옆 옷장 · 반대편 수납장 · 창가 커튼 · 벽 액자 · 치료사 1명
-//   · 각 방 문에는 방 번호와 환자 이름표가 붙어 있다
+// 방은 Blender 로 빛까지 구운 한 벌(assets/rooms/clinic.glb)을 다섯 번 놓는다.
+// 형상과 그림을 함께 쓰므로 방이 다섯이어도 파일과 그림은 한 벌이다.
+// 구운 방의 좌표 → 게임: x = CLINIC.x0 + x,  z = 방 중심 + 1.95 + z
+const CLINIC = { x0: -14.36, bedTop: 0.748, doorDz: 0.675, rooms: [] };
+
+// 구운 그림은 이미 빛과 톤이 정리된 색이다. 게임이 화면 전체에 다시 거는 톤매핑(ACES)을
+// 미리 거꾸로 풀어 두어, 어느 화질에서든 구운 색 그대로 나오게 한다.
+KIT.baked = function (map) {
+  const m = new THREE.MeshBasicMaterial({ map });
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.bakeExp = { value: 0.6 / GAME.renderer.toneMappingExposure };
+    sh.fragmentShader = 'uniform float bakeExp;\n' + sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+      {
+        const mat3 inM = mat3(vec3(0.59719, 0.07600, 0.02840), vec3(0.35458, 0.90834, 0.13383), vec3(0.04823, 0.01566, 0.83777));
+        const mat3 outM = mat3(vec3(1.60475, -0.10208, -0.00327), vec3(-0.53108, 1.10813, -0.07276), vec3(-0.07367, -0.00605, 1.07602));
+        vec3 y = clamp(inverse(outM) * min(diffuseColor.rgb, vec3(0.90)), 0.0, 0.92);
+        vec3 A = 1.0 - 0.983729 * y, B = 0.0245786 - 0.4329510 * y, C = -(0.000090537 + 0.238081 * y);
+        diffuseColor.rgb = max(inverse(inM) * ((-B + sqrt(B * B - 4.0 * A * C)) / (2.0 * A)), 0.0) * bakeExp;
+      }`);
+  };
+  m.customProgramCacheKey = () => 'baked';
+  return m;
+};
+KIT.loadClinic = () => KIT._clinic || (KIT._clinic = new TX.GLTFLoader().loadAsync('assets/rooms/clinic.glb').then((r) => r.scene).catch(() => null));
 
 function buildManualRoom() {
-  const M = GAME.ZONE.manual;
-  const xOuter = -GAME.ROOM.w / 2;          // 외벽
-  const blockZ0 = M.roomZ[0] - M.roomHD - 0.10;                     // 룸 블록 앞면
-  const blockZ1 = M.roomZ[M.roomZ.length - 1] + M.roomHD + 0.10;    // 룸 블록 뒷면
-
-  // ── 룸 블록의 벽 ──
-  // 앞뒤 마구리 + 방 사이 칸막이 3장 (모두 x 방향으로 뻗는다)
-  [blockZ0, blockZ1].forEach((z) => {
-    KIT.wallRun({ axis: 'x', at: z, from: xOuter, to: M.corrWall, t: 0.16 });
-  });
-  M.roomZ.slice(0, -1).forEach((z0, i) => {
-    const z = (z0 + M.roomZ[i + 1]) / 2;
-    KIT.wallRun({ axis: 'x', at: z, from: xOuter, to: M.corrWall, t: 0.16 });
-  });
+  const M = GAME.ZONE.manual, d = GAME.ROOM.d;
   // 복도 쪽 벽 — 방마다 문이 하나씩 뚫린다
   KIT.wallRun({
-    axis: 'z', at: M.corrWall, from: blockZ0, to: blockZ1, t: 0.16,
-    openings: M.roomZ.map((z) => ({ c: z, w: 1.0, h: 2.15 })),
+    axis: 'z', at: M.corrWall, from: -d / 2, to: d / 2, t: 0.16,
+    openings: M.roomZ.map((z) => ({ c: z + CLINIC.doorDz, w: 1.05, h: 2.12 })),
   });
-
-  // ── 복도 ──
+  // 방 사이의 틈은 걸을 수 없게 막아 둔다
+  const mid = (CLINIC.x0 + M.corrWall) / 2, hx = (M.corrWall - CLINIC.x0) / 2;
+  M.roomZ.forEach((z) => [-1, 1].forEach((k) => KIT.wallSolid(mid, z + k * 2.07, hx, 0.24)));
   buildManualCorridor();
 
-  // ── 방 4개 ──
   // 배정: 목뼈·어깨관절·허리뼈·엉덩관절 — 도수치료 적응증인 환자를 넣는다.
   const roster = [
     { p: PATIENTS[0], side: 1 },    // p1  목통증 — 가동성 결핍
@@ -40,100 +46,72 @@ function buildManualRoom() {
     { p: PATIENTS[12], side: 1 },   // p13 목인성 두통 — 위목뼈 도수기법·C1-2 SNAG
   ];
   roster.forEach((r, i) => buildManualBay(r.p, i + 1, M.roomZ[i], r.side));
+
+  // 창밖 — 흐린 하늘과 나무
+  const c = document.createElement('canvas'); c.width = 256; c.height = 144; const x = c.getContext('2d'), gr = x.createLinearGradient(0, 0, 0, 144);
+  gr.addColorStop(0, '#cfe3ef'); gr.addColorStop(0.6, '#f3f2e6'); gr.addColorStop(1, '#dfe2cb'); x.fillStyle = gr; x.fillRect(0, 0, 256, 144); x.filter = 'blur(3px)';
+  for (let i = 0; i < 130; i++) { x.fillStyle = `hsla(${84 + Math.random() * 30},${14 + Math.random() * 14}%,${46 + Math.random() * 28}%,.5)`; x.beginPath(); x.arc(Math.random() * 256, 72 + Math.random() * 72, 4 + Math.random() * 12, 0, 7); x.fill(); }
+  const sky = KIT.baked(RENDER.colorTex(c)), lamp = KIT.baked(null); lamp.map = KIT.cache('lampTex', () => { const q = document.createElement('canvas'); q.width = q.height = 4; const w = q.getContext('2d'); w.fillStyle = '#fffaf1'; w.fillRect(0, 0, 4, 4); return RENDER.colorTex(q); });
+  const shade = new THREE.ShadowMaterial({ opacity: 0.24, color: 0x14181c });
+  M.roomZ.forEach((cz) => {
+    const g = new THREE.Group(); g.position.set(CLINIC.x0, 0.006, cz + 1.95); g.userData.noBatch = true; g.userData.cz = cz; GAME.scene.add(g); CLINIC.rooms.push(g);
+    const out = new THREE.Mesh(new THREE.PlaneGeometry(2.5, 1.6), sky); out.position.set(-0.10, 1.6, -1.95); out.rotation.y = Math.PI / 2; g.add(out);
+    [[1.40, 1.05], [1.40, 2.85], [3.50, 1.05], [3.50, 2.85], [5.60, 1.95]].forEach(([a, b]) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.6), lamp); m.rotation.x = Math.PI / 2; m.position.set(a, 2.738, -b); g.add(m); });
+    [[3.3, 0.004, -1.95, 6.5, 3.8], [2.46, CLINIC.bedTop + 0.002, -1.95, 1.98, 0.77]].forEach(([a, y, z, w, h]) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), shade); m.rotation.x = -Math.PI / 2; m.position.set(a, y, z); m.receiveShadow = true; g.add(m); });
+  });
+  KIT.loadClinic().then((src) => {
+    if (!src) { console.warn('[manual] 구운 방을 못 불러왔습니다'); return; }
+    let mat = null;
+    src.traverse((o) => { if (!o.isMesh) return; const t = o.material.map; if (t) t.anisotropy = RENDER.maxAniso || 4; mat = mat || KIT.baked(t); o.material = mat; });
+    CLINIC.rooms.forEach((g) => g.add(src.clone()));
+    CLINIC.ready = true;
+  });
+  // 치료대 위 천장형 슬링과 벽 걸이 — 한 벌을 다섯 방이 함께 쓴다 (tools/gear.py 의 g_sling)
+  new TX.GLTFLoader().loadAsync('assets/rooms/sling.glb?v=' + WARDS.V).then((r) => {
+    r.scene.traverse((o) => { if (!o.isMesh) return; const t = WARDS.shrink(o.material.map); t.anisotropy = RENDER.maxAniso || 4; o.material = KIT.baked(t); });
+    CLINIC.rooms.forEach((g) => { const q = r.scene.clone(); q.position.set(2.46, 0, -1.95); g.add(q); });
+  }).catch((e) => console.warn('[manual] 슬링을 못 불러왔습니다', e));
+  // 복도에서 멀면 방을 그리지 않는다
+  GAME.tickers.push(() => {
+    const P = GAME.player, far = P.x > GAME.ZONE.divM + 3 || P.z > d / 2 + 4;
+    CLINIC.rooms.forEach((g) => { g.visible = !far && Math.abs(P.z - g.userData.cz) < (P.x < M.corrWall ? 3 : 9); });
+  });
 }
 
 // 방 하나. cz = 방 중심 z, side = 치료사가 서는 쪽(+1 이면 +z 쪽)
 function buildManualBay(patient, num, cz, side) {
-  const Z = GAME.ZONE, M = Z.manual;
-  const s = GAME.scene;
-  const xOuter = -GAME.ROOM.w / 2;
-  const inX = xOuter + 0.10;                 // 외벽 안쪽면
-  const doorX = M.corrWall - 0.08;           // 복도벽 안쪽면
-  const hd = M.roomHD - 0.08;                // 칸막이 안쪽면까지
-
-  // ── 치료 베드 (머리쪽 -x, 발끝 +x) ──
-  const bed = KIT.bed({ w: 0.86, l: 2.05, h: 0.66 });
-  const g = bed.group;
-  const fig = buildPatientFigure(patient);
-  fig.position.set(0, bed.H + 0.07, bed.headZ);
-  g.add(fig);
-  g.position.set(M.bedX, 0, cz);
-  g.rotation.y = Math.PI / 2;                // 로컬 +z(발끝) → 월드 +x
-  s.add(g);
-  KIT.solid(M.bedX, cz, 1.10, 0.50);
+  const M = GAME.ZONE.manual, s = GAME.scene, X = (x) => CLINIC.x0 + x, dz = cz + CLINIC.doorDz;
+  // ── 환자 (머리쪽 -x 창가, 발끝 +x) ── 치료대는 구운 방에 들어 있다
+  const g = new THREE.Group(), headZ = -0.72;
+  const fig = buildPatientFigure(patient); fig.position.set(0, CLINIC.bedTop, headZ); g.add(fig);
+  g.add(KIT.softPillow(0, CLINIC.bedTop + 0.045, headZ - 0.05));
+  g.position.set(M.bedX, 0, cz); g.rotation.y = Math.PI / 2; s.add(g);
+  KIT.solid(M.bedX, cz, 1.05, 0.44);
   KIT.registerPatient(g, patient, M.bedX, cz, 1.25, 0.95, 1.72);
+  KIT.nameplate(g, [patient.name, patient.sex + ' · ' + patient.age + '세'], 0, 0.96, 1.30, 0, 0.54, { accent: KIT.REGION_COLOR[patient.region] });
 
-  // 환자 이름표 — 발치 끝에 낮게. 어느 실인지는 문 앞 사인이 알려주므로
-  // 여기에는 이름(성별, 나이)만 적는다.
-  KIT.nameplate(g, [patient.name, patient.sex + ' · ' + patient.age + '세'],
-    0, 0.96, 1.34, 0, 0.54, { accent: KIT.REGION_COLOR[patient.region] });
-
-  // ── 베드 위 천장 현수장치 ──
-  // 도수치료실은 도수기법만 쓰는 방이 아니다. 같은 베드에서 슬링으로
-  // 무게를 덜어 주고(감량 부하) 관절을 움직이는 치료가 이어지므로,
-  // 현수 레일은 베드 위에 있어야 환자를 옮기지 않고 바로 걸 수 있다.
-  // 쓰지 않는 동안이라 로프·슬링은 걷어 올려 정리해 둔 상태다.
-  KIT.slingRig(M.bedX, cz, 0);
-
-  // ── 치료사 — 베드 어깨 옆에 서서 손을 얹는다 ──
-  KIT.therapist(M.bedX - 0.55, cz + side * 0.80, side > 0 ? Math.PI : 0, 'handson');
-  KIT.stool(M.bedX + 0.55, cz + side * 0.95);
-
-  // ── 가구 ──
-  // 머리맡 협탁 + 탁상 조명 (도면의 노란 불빛)
-  KIT.lampTable(inX + 0.32, cz - side * 0.95, Math.PI / 2);
-  // 키 큰 목재장은 출입구 옆이 아니라 칸막이 벽의 안쪽 모서리에 둔다.
-  // 문 중심과 진입 동선을 비워 복도에서 각 치료실로 곧바로 들어갈 수 있다.
-  KIT.cabinet(doorX - 0.75, cz + (hd - 0.32), 0, 1.15, 2.00, 0.55);
-  // 반대편 낮은 수납장
-  KIT.cabinet(M.bedX + 0.30, cz + side * hd - side * 0.22, 0, 1.20, 0.78, 0.40);
-  // 창가 커튼 한 폭 (외벽 창을 반쯤 가린다)
-  KIT.curtainPanel({ x: inX + 0.10, z: cz + 0.62, yaw: Math.PI / 2, w: 1.5, h: 2.1, y: 1.20 });
-  // 벽 액자
-  KIT.frameArt(M.bedX - 0.40, 1.72, cz - side * (hd - 0.03), side > 0 ? 0 : Math.PI, 0.86, 0.56);
-
-  // ── 문 (열린 상태) + 문 옆 유리 사이드라이트 ──
-  const frame = KIT.portal(M.corrWall, cz, Math.PI / 2, 1.0, null, { h: 2.15, t: 0.30 });
-  const leaf = new THREE.Mesh(new THREE.BoxGeometry(0.92, 2.10, 0.045), KIT.wood());
-  leaf.position.set(0.46, 1.05, 0);
-  const leafG = new THREE.Group();
-  leafG.add(leaf);
-  const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.13, 8), KIT.steel(0x9aa5ab));
-  handle.rotation.x = Math.PI / 2;
-  handle.position.set(0.84, 1.02, 0.05);
-  leafG.add(handle);
-  leafG.position.set(-0.46, 0, 0);
-  leafG.rotation.y = 1.25;                   // 방 안쪽(-x)으로 열려 있다
-  frame.add(leafG);
-
-  // 문 옆 세로 유리 — 도면처럼 복도에서 방 안이 살짝 비친다
-  const sidelite = new THREE.Mesh(new THREE.PlaneGeometry(0.30, 1.9),
-    new THREE.MeshStandardMaterial({
-      color: 0xdff0f4, roughness: 0.08, metalness: 0, envMapIntensity: 2.0,
-      transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false,
-    }));
-  sidelite.position.set(M.corrWall, 1.20, cz + 0.85);
-  sidelite.rotation.y = Math.PI / 2;
-  s.add(sidelite);
+  KIT.therapist(M.bedX - 0.50, cz + side * 0.74, side > 0 ? Math.PI : 0, 'handson');
+  // 구운 가구의 자리 — 붙박이장, 치료기 카트, 보호자 의자, 둥근 의자
+  KIT.wallSolid(X(4.05), cz - 1.70, 1.02, 0.28); KIT.wallSolid(X(4.72), cz + 1.53, 0.28, 0.24); KIT.wallSolid(X(0.71), cz + 1.42, 0.27, 0.28); KIT.wallSolid(X(3.72), cz + 0.93, 0.17, 0.17);
+  KIT.portal(M.corrWall, dz, Math.PI / 2, 1.05, null, { h: 2.12, t: 0.36 });
 
   // ── 문 앞 실명 사인 (복도 쪽) ──
   // 예전에는 환자 이름표에 '도수 N실'을 같이 적었는데, 방 이름은 들어가기 전에
   // 문에서 읽어야 한다. 벽 바깥(복도 쪽 x = corrWall + …)에 붙여야 보인다.
   // 눈높이(1.68m) 문 옆 사인 — 실제 병원도 방 이름은 문 옆에 붙인다.
   // 문 위(2.3m)에 달면 복도가 좁아 고개를 들어야 읽힌다.
-  const roomSign = new THREE.Mesh(new THREE.PlaneGeometry(0.58, 0.24),
-    printedMat(makeTextCanvas(['도수 ' + num + '실'], 384, 160, { bg: '#2c5f7c', color: '#ffffff', fontSize: 96 }),
+  const roomSign = new THREE.Mesh(new THREE.PlaneGeometry(0.80, 0.22),
+    printedMat(makeSignCanvas('도수 ' + num + '실', 'Manual Therapy ' + num, KIT.ACCENT.manual || '#3f8fa8', 640, 176),
       { roughness: 0.4, envMapIntensity: 1.1 }));
-  // 문선(폭 0.5 + 문설주 0.16, 복도로 0.15 튀어나옴)에 가리지 않도록
-  // 문 중심에서 1.02m 떨어뜨린다. 붙여 달면 기둥에 글자 절반이 먹힌다.
-  roomSign.position.set(M.corrWall + 0.13, 1.68, cz + 1.02);
+  // 문선에 가리지 않도록 문 중심에서 1.10m 떨어뜨린다.
+  roomSign.position.set(M.corrWall + 0.185, 1.68, dz + 1.10);
   roomSign.rotation.y = Math.PI / 2;
   s.add(roomSign);
   // 문 위 번호 — 복도 끝에서 방을 셀 때 쓰는 보조 표시 (목재 헤더 위)
   const doorPlate = new THREE.Mesh(new THREE.PlaneGeometry(0.26, 0.18),
-    printedMat(makeTextCanvas([String(num).padStart(2, '0')], 200, 140, { border: '#2c5f7c', color: '#2c5f7c', fontSize: 88 }),
+    printedMat(makeTextCanvas([String(num).padStart(2, '0')], 200, 140, { border: '#6f7d60', color: '#6f7d60', fontSize: 88 }),
       { roughness: 0.45, envMapIntensity: 1.0 }));
-  doorPlate.position.set(M.corrWall + 0.13, 2.66, cz);
+  doorPlate.position.set(M.corrWall + 0.165, 2.52, dz);
   doorPlate.rotation.y = Math.PI / 2;
   s.add(doorPlate);
 }
@@ -145,17 +123,17 @@ function buildManualCorridor() {
   const s = GAME.scene;
   const d = GAME.ROOM.d;
 
-  // 복도 천장 라인등 두 줄은 layout이 이미 깔았다. 여기서는 가구만.
-  KIT.cabinet(M.corrCX - 0.05, -d / 2 + 0.45, 0, 1.6, 1.85, 0.48);     // 린넨장 (복도 앞끝)
-  KIT.cabinet(M.corrCX - 0.05, d / 2 - 0.45, Math.PI, 1.6, 0.85, 0.48); // 뒤끝 낮은 수납장
-  KIT.plant(M.corrCX + 0.35, -d / 2 + 1.5);
-  KIT.plant(M.corrCX - 0.35, d / 2 - 1.6, -1);
+  // 벽·바닥·천장·창·붙박이장·대기 의자는 구운 방(tools/make_wards.py 의 r_corridor)에 들어 있다. 여기서는 부딪히는 자리만 막는다
+  KIT.wallSolid(Z.divM - 0.38, -9.35, 0.24, 1.22);                      // 붙박이장
+  [6.50, -0.40].forEach((z) => KIT.wallSolid(Z.divM - 0.44, z, 0.30, 0.92));   // 대기 의자
+  KIT.plant(M.corrWall + 0.62, -d / 2 + 0.55);
+  KIT.plant(Z.divM - 0.55, d / 2 - 0.55, -1);                          // 안쪽 끝은 운동검사실로 가는 문이라 옆 구석에 둔다
 
   // 복도 벽 안내 사인 — 어느 방향이 몇 번 방인지
   const guide = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 0.42),
-    printedMat(makeTextCanvas(['도수치료실 01–05', '→ 안쪽 방향'], 512, 200, { border: '#2c5f7c', fontSize: 52 }),
+    printedMat(makeTextCanvas(['도수치료실 01–05', '→ 안쪽 방향'], 512, 200, { border: '#6f7d60', fontSize: 52 }),
       { roughness: 0.5, envMapIntensity: 1.0 }));
-  guide.position.set(Z.divM - 0.11, 1.65, M.entryZ + 1.9);
+  guide.position.set(Z.divM - 0.19, 1.65, M.entryZ + 1.9);
   guide.rotation.y = -Math.PI / 2;
   s.add(guide);
 
@@ -168,7 +146,7 @@ function buildManualCorridor() {
   const box = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.2, 0.1), KIT.std(0xf4f6f8, { roughness: 0.4 }));
   box.position.y = 1.16;
   san.add(pole, base, box);
-  san.position.set(M.corrCX + 0.55, 0, M.entryZ - 1.0);
+  san.position.set(Z.divM - 0.42, 0, M.entryZ - 1.25);
   s.add(san);
-  KIT.solid(M.corrCX + 0.55, M.entryZ - 1.0, 0.18, 0.18);
+  KIT.solid(Z.divM - 0.42, M.entryZ - 1.25, 0.18, 0.18);
 }

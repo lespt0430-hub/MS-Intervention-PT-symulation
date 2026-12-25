@@ -37,7 +37,7 @@ const port = srv.address().port;
 
 const prof = path.join(here, 'out', 'chrome-figure');
 fs.rmSync(prof, { recursive: true, force: true });
-const chrome = spawn('C:/Program Files/Google/Chrome/Application/chrome.exe', [
+const chrome = spawn(['C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe'].find((c) => fs.existsSync(c)), [
   '--headless=new', '--remote-debugging-port=9337', `--user-data-dir=${prof}`,
   '--window-size=1600,900', '--hide-scrollbars',
   '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--no-first-run', 'about:blank',

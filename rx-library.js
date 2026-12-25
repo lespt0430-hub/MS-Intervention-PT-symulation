@@ -1278,6 +1278,7 @@ RX.protos.referral = {
   ref: '의뢰 사유·시점·의뢰 후 물리치료 계획을 함께 정한다.',
   fields: [
     { id: 'to', label: '의뢰 대상', opts: [
+      { v: 'er', label: '응급실 (즉시 · 당일)' },
       { v: 'ortho', label: '정형외과 · 재활의학과' },
       { v: 'neuro', label: '신경과 · 신경외과' },
       { v: 'internal', label: '내과 (전신질환 감별)' },
@@ -1686,6 +1687,63 @@ RX.POOL_FOR = {
   'stm.target': 'tissue', 'dry_needling.target': 'tissue', 'stretch.target': 'tissue',
   'gait_train.task': 'task', 'orthosis.device': 'device', 'education.content': 'edu',
 };
+
+// ── 나중에 더한 부위 (patients5.js) ─────────────────────────
+// 바탕이 되는 부위의 목록을 물려받고, 그 부위에만 있는 구조물을 앞에 더한다.
+RX.addRegion = function (region, base, extra) {
+  Object.keys(RX.pools).forEach((k) => {
+    if (RX.pools[k]._common) return;
+    const own = (extra || {})[k];
+    RX.pools[k][region] = Array.isArray(own) ? own : (own ? own.plus : []).concat(RX.pools[k][base]);
+  });
+};
+RX.addRegion('elbow', 'wrist', {
+  joint: [
+    { v: 'e_lat', label: '팔꿈치 가쪽 활주 (자뼈·노뼈 가쪽 방향)' }, { v: 'radial_head', label: '노뼈머리 뒤-앞 활주' },
+    { v: 'cervical', label: '목뼈 · 위쪽 등뼈' }, { v: 'radiocarpal', label: '손목 관절' },
+  ],
+  tissue: [
+    { v: 'w_ext', label: '손목 폄근 근복 (짧은노쪽손목폄근)' }, { v: 'ecrb_ins', label: '가쪽위관절융기 힘줄 부착부' },
+    { v: 'flexor', label: '손목굽힘근군' }, { v: 'triceps_arm', label: '위팔세갈래근' },
+  ],
+  muscle: [
+    { v: 'w_ext', label: '손목 폄근군' }, { v: 'w_flex', label: '손목 굽힘근군' }, { v: 'supinator', label: '손뒤침근 · 위팔노근' },
+    { v: 'scap', label: '어깨뼈 안정화근 · 어깨 가쪽돌림근' }, { v: 'intrinsic', label: '손 내재근' },
+  ],
+  device: [
+    { v: 'e_strap', label: '팔꿈치 힘줄 스트랩 (counterforce brace)' }, { v: 'wrist_splint', label: '손목 폄 보조기' },
+    { v: 'e_cast', label: '팔꿈치 고정 부목' }, { v: 'e_sleeve', label: '팔꿈치 압박 슬리브' },
+  ],
+});
+RX.addRegion('thoracic', 'spine', {
+  task: { plus: [
+    { v: 'lift', label: '물건 들기 — 엉덩관절 경첩 동작' }, { v: 'bed_mob', label: '침대에서 통나무처럼 돌아눕고 일어나기' },
+    { v: 'sit_stand', label: '의자에서 일어서기' },
+  ] },
+});
+RX.addRegion('thigh', 'hip', {
+  muscle: [
+    { v: 'ham', label: '넙다리뒤근육 (넙다리두갈래근 긴갈래 포함)' }, { v: 'glute', label: '큰볼기근 · 중간볼기근' },
+    { v: 'trunk', label: '몸통 · 골반 조절근' }, { v: 'quad', label: '넙다리네갈래근' }, { v: 'adductor', label: '모음근군' },
+  ],
+  tissue: { plus: [{ v: 'ham', label: '넙다리뒤근육' }] },
+  task: [
+    { v: 'run', label: '구간 달리기 — 속도 단계 올리기' }, { v: 'sprint', label: '최고속도 질주' }, { v: 'cut', label: '방향 전환' },
+    { v: 'walk', label: '평지 보행' }, { v: 'squat', label: '스쿼트 · 엉덩관절 경첩' },
+  ],
+});
+RX.addRegion('jaw', 'cervical', {
+  muscle: { plus: [{ v: 'jaw_ctrl', label: '턱 벌림 조절근 (혀-입천장 자세 유지)' }] },
+  joint: [
+    { v: 'tmj_inf', label: '턱관절 아래쪽 견인' }, { v: 'tmj_ant', label: '턱관절 앞쪽 활주' }, { v: 'tmj_med', label: '턱관절 안쪽 활주' },
+    { v: 'c0_2', label: '위목뼈 C0-1 · C1-2' }, { v: 'thoracic', label: '위쪽 등뼈' },
+  ],
+  tissue: [
+    { v: 'masseter', label: '깨물근' }, { v: 'temporalis', label: '관자근' }, { v: 'pterygoid', label: '안쪽·가쪽 날개근' },
+    { v: 'subocc', label: '뒤통수밑근군' }, { v: 'scm', label: '목빗근' },
+  ],
+});
+RX.addRegion('calf', 'ankle');
 
 RX.pool = function (poolName, region) {
   const p = RX.pools[poolName];

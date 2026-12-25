@@ -89,12 +89,13 @@ const record = {
   dx: 'dx-rc',
   tx: ['tx-1', 'tx-2'],
   performed: ['ex-rom', 'ex-neer'],
-  chat: [{ role: 'student' }, { role: 'patient' }, { role: 'student' }],
+  chat: [{ role: 'user' }, { role: 'patient' }, { role: 'user' }] // 앱(ui.js)이 실제로 쓰는 역할 이름과 같아야 한다,
 };
 
 // ── 본 시험 ──────────────────────────────────────────────────
 const run = async () => {
-  fs.rmSync(OUT, { recursive: true, force: true });
+  // 폴더째 지우면 같이 돌던 다른 시험의 파일까지 지우거나 '사용 중' 오류가 난다 — 내 파일만 지운다
+  ['result.xlsx', 'local.xlsx'].forEach((f) => fs.rmSync(path.join(OUT, f), { force: true }));
   fs.mkdirSync(OUT, { recursive: true });
 
   // 1. 정상 제출 ─────────────────────────────────────────────

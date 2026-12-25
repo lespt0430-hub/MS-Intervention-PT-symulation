@@ -33,7 +33,11 @@ for (const d of fs.existsSync(path.join(here, 'out')) ? fs.readdirSync(path.join
     try { fs.rmSync(path.join(here, 'out', d), { recursive: true, force: true }); } catch (e) { /* 사용 중 */ }
   }
 }
-const chrome = spawn('C:/Program Files/Google/Chrome/Application/chrome.exe', [
+const CHROME = ['C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe']
+  .find((c) => fs.existsSync(c));
+// PT_DBG=9222 처럼 이미 떠 있는 크롬의 디버깅 포트를 주면 새로 띄우지 않고 그 크롬을 쓴다 (느린 PC용)
+const DBG = process.env.PT_DBG || 9341;
+const chrome = process.env.PT_DBG ? { kill() {} } : spawn(CHROME, [
   '--headless=new', '--remote-debugging-port=9341', `--user-data-dir=${prof}`,
   '--window-size=1440,1000', '--hide-scrollbars',
   '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--no-first-run', 'about:blank',
@@ -42,7 +46,7 @@ const chrome = spawn('C:/Program Files/Google/Chrome/Application/chrome.exe', [
 let wsUrl = null;
 for (let i = 0; i < 60 && !wsUrl; i++) {
   try {
-    const l = await (await fetch('http://127.0.0.1:9341/json/list')).json();
+    const l = await (await fetch(`http://127.0.0.1:${DBG}/json/list`)).json();
     wsUrl = (l.find((t) => t.type === 'page') || {}).webSocketDebuggerUrl;
   } catch (e) { /* 대기 */ }
   if (!wsUrl) await sleep(500);
@@ -82,6 +86,9 @@ let fails = 0;
 const ok = (cond, msg) => { console.log((cond ? '  ✓ ' : '  ✗ ') + msg); if (!cond) fails++; };
 
 await send('Runtime.enable'); await send('Page.enable');
+// 점검 기록이 실제 결과 시트로 가거나 AI 사용량을 쓰지 않게 막는다
+await send('Network.enable');
+await send('Network.setBlockedURLs', { urls: ['*script.google.com*', '*googleapis.com*', '*openai.com*', '*anthropic.com*'] });
 await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
 await send('Page.navigate', { url: `http://127.0.0.1:${port}/` });
 await sleep(4000);
@@ -93,9 +100,14 @@ await ev(`(()=>{
   document.getElementById('inp-sid').value='20260909';
   document.getElementById('inp-class').value='자동점검';
   document.getElementById('inp-quality').value='low';
+  document.querySelector('input[name="chatmode"][value="offline"]').checked=true;
   document.getElementById('btn-start').click(); return 1;
 })()`);
-await sleep(6000);
+for (let i = 0; i < 90; i++) {
+  await sleep(1000);
+  if (await ev(`!!(window.GAME && GAME.beds && GAME.beds.length)`)) break;
+}
+await sleep(1000);
 // const 로 선언한 전역은 window 에 붙지 않으므로 이름으로 직접 확인한다
 ok(await ev(`typeof UI==='object' && Array.isArray(PATIENTS) && typeof RX==='object'`),
   'UI · PATIENTS · RX 가 모두 로드됐다');
@@ -118,25 +130,32 @@ ok(await ev(`Object.keys(RX.protos).length >= 35`), '중재 원형이 35종 이�
 
 // ── 진료 시작 (1번 환자) ──────────────────────────────────
 console.log('\n2. 진단 탭 — 진단명 · 단계 · 자극성');
-await ev(`UI.openConsult(PATIENTS[0])`);
+await ev(`(()=>{ delete UI.state.records[PATIENTS[0].id]; UI.dropDraft(PATIENTS[0].id); UI.openConsult(PATIENTS[0]); return 1; })()`);
 await sleep(600);
+await ev(`UI.showTab('dx')`);
+ok(await ev(`UI.tab === 'chat' && UI.gate('exam') !== ''`), '문진을 하기 전에는 검사·진단으로 넘어갈 수 없다');
+for (const q of ['언제부터 아프셨어요?', '어떻게 하면 더 아프세요?', '팔이 저리거나 힘이 빠지나요?']) {
+  await ev(`(()=>{document.getElementById('chat-input').value='${q}';document.getElementById('chat-send').click();return 1;})()`);
+  await sleep(1200);
+}
+ok(await ev(`UI.gate('exam') === '' && UI.gate('dx') !== ''`), '질문 3개를 하면 검사가 열리고, 진단은 아직 잠겨 있다');
+await ev(`(()=>{UI.cur.requiredExams.forEach(id=>UI.doExam(id));return 1;})()`);
+ok(await ev(`UI.gate('dx') === ''`), '검사를 하면 진단이 열린다');
 await ev(`UI.showTab('dx')`);
 await sleep(400);
 ok(await ev(`document.querySelectorAll('#dx-list input[name="dx"]').length`) === 14, '감별진단이 14개 뜬다');
 ok(await ev(`document.querySelectorAll('#dx-list input[name="stage"]').length`) === 3, '단계 선택지 3개가 뜬다');
 ok(await ev(`document.querySelectorAll('#dx-list input[name="irr"]').length`) === 3, '자극성 선택지 3개가 뜬다');
+ok(await ev(`document.querySelectorAll('#dx-list input[name="triage"]').length`) >= 3, '진료 방향 선택지가 뜬다');
 await shot('진단탭');
 
-const P = await ev(`JSON.stringify({dx:UI.cur.correctDx, stage:UI.cur.correctStage, irr:UI.cur.correctIrritability})`);
+const P = await ev(`JSON.stringify({dx:UI.cur.correctDx, stage:UI.cur.correctStage, irr:UI.cur.correctIrritability, tri:UI.triageKey(UI.cur).best[0]})`);
 const key = JSON.parse(P);
 await ev(`(()=>{
   const c=(n,v)=>{const el=document.querySelector('#dx-list input[name="'+n+'"][value="'+v+'"]');el.click();};
-  c('dx','${key.dx}'); c('stage','${key.stage}'); c('irr','${key.irr}'); return 1;
+  c('dx','${key.dx}'); c('stage','${key.stage}'); c('irr','${key.irr}'); c('triage','${key.tri}'); return 1;
 })()`);
-ok(await ev(`UI.selDx==='${key.dx}' && UI.selStage==='${key.stage}' && UI.selIrr==='${key.irr}'`), '세 가지 판정이 모두 기록된다');
-
-// ── 검사 · 문진 (점수용) ─────────────────────────────────
-await ev(`UI.cur.requiredExams.forEach(id=>UI.doExam(id))`);
+ok(await ev(`UI.selDx==='${key.dx}' && UI.selStage==='${key.stage}' && UI.selIrr==='${key.irr}' && UI.selTriage==='${key.tri}'`), '네 가지 판정이 모두 기록된다');
 
 // ── 치료계획 → 처방 ──────────────────────────────────────
 console.log('\n3. 치료계획 · 중재 처방');
@@ -152,8 +171,12 @@ await sleep(500);
 const nRec = await ev(`UI.selTx.length`);
 ok(nRec === await ev(`UI.cur.treatments.filter(t=>t.recommended).length`),
   '권고 중재 ' + nRec + '건을 모두 선택했다');
+// 목표와 동의를 골라도 중재 선택에 섞이지 않아야 한다
+await ev(`(()=>{document.querySelector('input[name="visit-goal"][value="best"]').click();document.querySelector('input[name="visit-consent"][value="good"]').click();return 1;})()`);
+ok(await ev(`UI.goal==='best' && UI.consent==='good' && UI.selTx.length`) === nRec, '목표와 동의를 골라도 중재 선택은 그대로다');
 await ev(`UI.showTab('rx')`);
 await sleep(400);
+await ev(`(()=>{const i=document.querySelector('[data-soap="s"]');i.value='목이 안 돌아감';i.dispatchEvent(new Event('input'));i.dispatchEvent(new Event('change'));return 1;})()`);
 ok(await ev(`document.querySelectorAll('#rx-list .rx-card').length`) === nRec, '처방 카드가 선택한 중재 수만큼 생성된다');
 ok(await ev(`document.getElementById('rx-badge').textContent`) === String(nRec), '탭 배지가 미완성 처방 수를 보여 준다');
 await shot('처방탭-빈상태');
@@ -168,7 +191,7 @@ ok(perRow, '선택지가 한 줄에 하나씩 놓인다');
 
 // 카드를 다 펼쳤을 때 잘리지 않고 스크롤로 내려갈 수 있는지
 const scrollable = await ev(`(()=>{
-  const l=document.getElementById('rx-list');
+  const l=document.getElementById('pane-rx');   // 처방 목록과 진료 기록이 함께 스크롤된다
   document.querySelectorAll('#rx-list .rx-card').forEach(c=>c.open=true);
   const clipped = l.scrollHeight > l.clientHeight;
   l.scrollTop = l.scrollHeight;
@@ -226,16 +249,23 @@ await sleep(3000);
 const S = JSON.parse(await ev(`JSON.stringify(UI.state.records[PATIENTS[0].id].scores)`));
 console.log('   ' + JSON.stringify(S));
 ok(S.rx === 10, '정답 용량을 그대로 넣으면 처방 10점 만점이다 (받은 점수 ' + S.rx + ')');
-ok(S.dx === 10, '진단명 7 + 단계 1.5 + 자극성 1.5 = 10점이다 (받은 점수 ' + S.dx + ')');
+ok(S.dx === 10, '진단명 6 + 단계 1 + 자극성 1 + 진료 방향 2 = 10점이다 (받은 점수 ' + S.dx + ')');
 ok(S.tx === 10, '권고 중재를 모두 고르면 치료계획 10점이다');
 ok(S.total === Math.round((S.hist + S.exam + S.dx + S.tx + S.rx) * 10) / 10, '총점이 다섯 항목의 합이다');
 ok(S.total <= 50 && S.total > 30, '총점이 50점 만점 범위 안이다 (' + S.total + '/50)');
 ok((await ev(`document.querySelector('.total-score').textContent`)).includes('50'), '리포트에 "/ 50점"이 표시된다');
 ok(await ev(`document.querySelectorAll('#pane-result .rx-result').length`) === nRec, '처방 상세가 중재별로 출력된다');
+ok(await ev(`(()=>{const v=UI.state.records[PATIENTS[0].id].visit;return v.goal==='best'&&v.consent==='good'&&v.soap.s==='목이 안 돌아감';})()`), '목표, 동의, 진료 기록이 결과에 저장된다');
+ok((await ev(`document.getElementById('pane-result').textContent`)).includes('목이 안 돌아감'), '결과 화면에 진료 기록이 나온다');
 await shot('결과리포트');
 await ev(`document.querySelector('.result-scroll').scrollTop = 99999`);
 await sleep(400);
 await shot('결과리포트-처방상세');
+
+// 다음 환자를 열었을 때 앞 환자의 내용이 남아 있지 않은지
+await ev(`(()=>{UI.closeConsult();UI.openConsult(PATIENTS[1]);return 1;})()`);
+ok(await ev(`document.querySelectorAll('#exam-log .exam-result').length === 0 && UI.performed.length === 0 && !UI.selDx && !UI.goal && !document.querySelector('[data-soap="s"]').value`), '다음 환자 화면에 앞 환자의 검사 결과가 없다');
+await ev(`(()=>{UI.closeConsult();return 1;})()`);
 
 // ── 오답 처방도 점수에 반영되는지 ─────────────────────────
 console.log('\n5. 틀린 용량은 감점되는지');

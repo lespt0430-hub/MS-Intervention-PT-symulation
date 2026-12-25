@@ -8,8 +8,10 @@ const UI = {
   selDx: null,
   selStage: null,
   selIrr: null,
+  selTriage: null,
   selTx: [],
   selRx: {},
+  picks: {},        // 3D 인체에서 짚은 위치 { 'exam:id' | 'tx:id': {ok, dist, tries} }
   busy: false,
 };
 
@@ -23,6 +25,35 @@ UI.load = function () {
   catch (e) { UI.state = defaultState(); }
 };
 UI.save = function () { localStorage.setItem('ptsim_state_v2', JSON.stringify(UI.state)); };
+
+// ── 진료 중 임시 저장 ──
+// 예전에는 진료 창을 닫거나 새로고침하면 그때까지 한 문진·검사가 통째로 날아갔다.
+// 무언가 바뀔 때마다 이 PC에 저장해 두고, 같은 학생이 같은 환자를 열면 이어 준다.
+// 제출하면 지운다. 다른 학생이 앉으면 앞 학생의 '하다 만' 진료는 잇지 않는다.
+UI.DRAFT_KEYS = ['chat', 'apiChat', 'performed', 'selDx', 'selStage', 'selIrr', 'selTriage', 'selTx', 'selRx', 'picks', 'goal', 'consent', 'soap'];
+UI.whoKey = function () {
+  const s = UI.state || {};
+  return [s.className, s.studentId, s.studentName].map((x) => (x || '').trim()).join('|');
+};
+UI.saveDraft = function () {
+  if (!UI.cur || UI.isDone(UI.cur.id)) return;
+  // 열어만 보고 나간 환자는 남길 것이 없다
+  if (UI.chat.length < 2 && !UI.performed.length && !UI.selDx && !UI.selStage && !UI.selIrr && !UI.selTriage && !UI.selTx.length) {
+    if (UI.draftOf(UI.cur.id)) { UI.dropDraft(UI.cur.id); try { UI.save(); } catch (e) { /* 다음 저장 때 다시 */ } }
+    return;
+  }
+  const d = { who: UI.whoKey(), at: Date.now(), tab: UI.tab };
+  UI.DRAFT_KEYS.forEach((k) => { d[k] = UI[k]; });
+  if (!UI.state.drafts) UI.state.drafts = {};
+  UI.state.drafts[UI.cur.id] = d;
+  try { UI.save(); } catch (e) { console.warn('[임시 저장] ' + e.message); }
+};
+UI.draftOf = function (pid) {
+  const d = (UI.state.drafts || {})[pid];
+  return d && d.who === UI.whoKey() ? d : null;
+};
+UI.dropDraft = function (pid) { if (UI.state.drafts) delete UI.state.drafts[pid]; };
+
 UI.isDone = function (pid) { return !!(UI.state.records[pid] && UI.state.records[pid].done); };
 UI.isModalOpen = function () {
   return document.getElementById('consult-modal').style.display === 'flex' ||
@@ -196,7 +227,38 @@ UI.initStart = function () {
     });
   }
 
+  // 각도계 — 적은 칸이 하나 늘 때마다 팔이 60도씩 올라간다
+  const gonio = document.getElementById('gonio');
+  if (gonio) {
+    const NS = 'http://www.w3.org/2000/svg', ticks = document.getElementById('gonio-ticks'), read = document.getElementById('gonio-read');
+    for (let d = 0; d <= 180; d += 5) {
+      const a = d * Math.PI / 180, sx = Math.sin(a), sy = Math.cos(a), big = d % 30 === 0, l = document.createElementNS(NS, 'line');
+      [['x1', sx * 206], ['y1', 220 + sy * 206], ['x2', sx * (big ? 188 : 197)], ['y2', 220 + sy * (big ? 188 : 197)]].forEach(([k, v]) => l.setAttribute(k, v.toFixed(1)));
+      ticks.append(l);
+      if (big && d && d < 180) { const t = document.createElementNS(NS, 'text'); t.setAttribute('x', (sx * 172).toFixed(1)); t.setAttribute('y', (220 + sy * 172).toFixed(1)); t.textContent = d; ticks.append(t); }
+    }
+    const fields = [[classEl, '분반'], [sidEl, '학번'], [nameEl, '이름']];
+    const show = () => {
+      const left = fields.filter(([e]) => !e.value.trim()).map(([, n]) => n), deg = (3 - left.length) * 60;
+      gonio.style.setProperty('--deg', deg);
+      read.querySelector('b').textContent = deg + '°';
+      read.querySelector('span').textContent = left.length ? left.join(', ') + '을 적어 주세요' : '입장할 수 있습니다';
+    };
+    fields.forEach(([e]) => e.addEventListener('input', show));
+    show();
+  }
+
   // 학생 입장
+  const dev = document.getElementById('dev-info');
+  const credits = (window.PTSIM_CONFIG && PTSIM_CONFIG.credits) || [];
+  if (dev) {
+    dev.hidden = !credits.length;
+    credits.forEach(([k, v]) => {
+      const row = document.createElement('div'), a = document.createElement('span'), b = document.createElement('b');
+      a.textContent = k; b.textContent = v; row.append(a, b); dev.append(row);
+    });
+  }
+
   document.getElementById('btn-start').addEventListener('click', () => {
     const name = nameEl.value.trim();
     const sid = sidEl.value.trim();
@@ -352,6 +414,7 @@ UI.bindCollect = function () {
       if (!confirm('이 컴퓨터에 저장된 진료 기록 ' + n + '건을 모두 지웁니다.\n' +
                    '(구글 시트에 이미 제출된 기록은 그대로 남습니다)\n\n계속할까요?')) return;
       UI.state.records = {};
+      UI.state.drafts = {};
       UI.save();
       location.reload();
     });
@@ -625,40 +688,108 @@ UI.openConsult = function (patient) {
   }
   document.querySelectorAll('.cm-tab').forEach((t) => { t.style.display = t.dataset.tab === 'result' ? 'none' : ''; });
 
-  // 새 진료 세션
-  UI.chat = [{ role: 'assistant', content: '(환자가 베드에 누워 있다) 안녕하세요, 선생님... ' + patient.chiefComplaint }];
+  // 새 진료 세션 — 앞 환자의 것이 하나도 남지 않게 전부 비우고 시작한다
+  UI.chat = [{ role: 'assistant', content: '(' + UI.stanceText(patient.id) + ') 안녕하세요, 선생님... ' + patient.chiefComplaint }];
   UI.apiChat = [];
   UI.performed = [];
   UI.selDx = null;
   UI.selStage = null;
   UI.selIrr = null;
+  UI.selTriage = null;
   UI.selTx = [];
   UI.selRx = {};
+  UI.picks = {};
+  UI.goal = null; UI.consent = null; UI.soap = {};
+  document.getElementById('chat-input').value = '';
+
+  // 하다 만 진료가 있으면 이어서 한다. 저장된 것을 복사해 써야 원본과 엉키지 않는다.
+  const draft = UI.draftOf(patient.id);
+  if (draft) {
+    const d = JSON.parse(JSON.stringify(draft));
+    UI.DRAFT_KEYS.forEach((k) => { if (d[k] !== undefined && d[k] !== null) UI[k] = d[k]; });
+    // 답을 기다리다 끊긴 질문은 지워야 AI 대화 순서(학생-환자-학생)가 맞는다
+    while (UI.apiChat.length && UI.apiChat[UI.apiChat.length - 1].role === 'user') { UI.apiChat.pop(); }
+    if (UI.chat.length && UI.chat[UI.chat.length - 1].role === 'user') UI.chat.pop();
+  }
   UI.renderChat();
+  const ho = document.getElementById('btn-handson');
+  if (ho) { ho.hidden = !(window.HO && HO.has(patient.id)); ho.onclick = () => HO.enter(patient, null); }
   UI.renderExams();
+  UI.renderExamLog();
   UI.renderDx();
-  UI.renderTx();
-  UI.showTab('chat');
+  UI.renderTx(); VISIT.showSoap();
+  UI.showTab(draft && draft.tab && !UI.gate(draft.tab) ? draft.tab : 'chat');
+  if (draft) UI.toast(patient.name + ' 환자의 진료를 이어서 합니다. 지난번에 한 문진과 검사가 그대로 남아 있습니다.', 5000);
+};
+
+// 치료실에서 보이는 자세와 첫 인사 문구를 맞춘다
+UI.stanceText = function (pid) {
+  const s = (window.GAME && GAME.stanceOf || {})[pid];
+  return s === 'sit' ? '환자가 앉아 있다' : s === 'walk' ? '환자가 걷다가 멈춰 선다' : s && s !== 'lie' ? '환자가 서 있다' : '환자가 베드에 누워 있다';
 };
 
 UI.closeConsult = function () {
+  UI.saveDraft();
+  if (window.VOICE) VOICE.stop();
+  if (window.BODYMAP) BODYMAP.close();
   document.getElementById('consult-modal').style.display = 'none';
   UI.cur = null;
 };
 
+// ── 단계 순서 ──
+// 문진도 검사도 하지 않고 진단부터 고르는 일이 없게 한다. 다만 한 번 열린
+// 단계는 언제든 되돌아가 보탤 수 있다 — 실제 진료도 오가면서 한다.
+UI.GATE = { questions: 3, exams: 3 };
+UI.gate = function (tab) {
+  if (!UI.cur || UI.isDone(UI.cur.id)) return '';
+  const asked = useAI() ? UI.apiChat.filter((m) => m.role === 'user').length : HISTORY.questionCount(UI.apiChat);
+  if (tab === 'chat' || tab === 'result') return '';
+  if (asked < UI.GATE.questions) return '문진을 먼저 하세요. 문장으로 된 질문을 ' + UI.GATE.questions + '개 이상 하면 검사가 열립니다. (지금 ' + asked + '개)';
+  if (tab === 'exam') return '';
+  if (UI.performed.length < UI.GATE.exams) return '검사를 ' + UI.GATE.exams + '가지 이상 해야 진단으로 넘어갈 수 있습니다. (지금 ' + UI.performed.length + '가지)';
+  if (tab === 'dx') return '';
+  if (!UI.selDx || !UI.selStage || !UI.selIrr || !UI.selTriage) return '③ 진단에서 진단명 · 단계 · 자극성 · 진료 방향을 모두 판정하세요.';
+  if (tab === 'tx') return '';
+  if (!UI.selTx.length) return '④ 치료계획에서 중재를 하나 이상 고르세요.';
+  return '';
+};
+UI.refreshGates = function () {
+  document.querySelectorAll('.cm-tab').forEach((t) => {
+    const why = UI.gate(t.dataset.tab);
+    t.classList.toggle('locked', !!why);
+    t.title = why;
+    t.setAttribute('aria-disabled', why ? 'true' : 'false');
+  });
+};
+// 무언가 바뀔 때마다 부른다: 저장하고 잠금 표시를 고친다
+UI.touch = function () { UI.saveDraft(); UI.refreshGates(); UI.notice(''); };
+
+// 자료의 **강조** 표시를 굵은 글씨로 바꾼다
+UI.bold = (h) => h.replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');
+
 UI.showTab = function (tab) {
+  const why = UI.gate(tab);
+  if (why) { UI.notice(why); return; }
+  UI.notice('');
+  UI.tab = tab;
+  UI.refreshGates();
   document.querySelectorAll('.cm-tab').forEach((t) => t.classList.toggle('active', t.dataset.tab === tab));
   document.querySelectorAll('.cm-pane').forEach((p) => { p.style.display = p.id === 'pane-' + tab ? 'flex' : 'none'; });
   document.querySelector('.cm-footer').style.display = tab === 'result' ? 'none' : 'flex';
+};
+// 진료 창 안쪽 안내 줄 (HUD 알림은 창 뒤에 가려진다)
+UI.notice = function (text) {
+  const el = document.getElementById('cm-notice');
+  if (el) el.textContent = text || '';
 };
 
 // ── ① 문진 (AI 대화) ──
 UI.renderChat = function () {
   const box = document.getElementById('chat-box');
   const note = useAI()
-    ? '<div class="sys-note">🤖 AI 문진 모드 — Gemini와 자유롭게 대화하며 문진하세요.</div>'
-    : '<div class="sys-note">📋 내장 답변 모드 — 준비된 환자 답변으로 진행됩니다. 핵심 항목을 구체적으로 질문해 보세요.</div>';
-  box.innerHTML = note + UI.chat.map((m) =>
+    ? '<div class="sys-note">🤖 AI 문진 모드 — AI가 환자 역할을 합니다. 자유롭게 대화하며 문진하세요.</div>'
+    : '<div class="sys-note">📋 내장 답변 모드 — 실제 환자에게 묻듯이 문장으로 질문하세요. 낱말만 나열하면 환자가 알아듣지 못합니다.</div>';
+  box.innerHTML = VISIT.chart(UI.cur) + note + UI.chat.map((m) =>
     '<div class="msg ' + (m.role === 'user' ? 'me' : 'pt') + '"><span class="who">' +
     (m.role === 'user' ? '나 (물리치료사)' : UI.cur.name) + '</span>' + escapeHtml(m.content) + '</div>'
   ).join('');
@@ -672,21 +803,27 @@ UI.sendChat = async function () {
   if (!text) return;
   inp.value = '';
   UI.busy = true;
-  UI.chat.push({ role: 'user', content: text });
-  UI.apiChat.push({ role: 'user', content: text });
+  // 답이 오기 전에 창을 닫거나 다른 환자를 열 수 있다. 시작할 때의 환자와
+  // 대화를 붙들어 두어야 답이 엉뚱한 환자에게 붙지 않는다.
+  const p = UI.cur, chat = UI.chat, apiChat = UI.apiChat;
+  chat.push({ role: 'user', content: text });
+  apiChat.push({ role: 'user', content: text });
   UI.renderChat();
   const box = document.getElementById('chat-box');
   box.insertAdjacentHTML('beforeend', '<div class="msg pt typing" id="typing">...</div>');
   box.scrollTop = box.scrollHeight;
   try {
-    const reply = await patientChat(UI.cur, UI.apiChat);
-    UI.chat.push({ role: 'assistant', content: reply });
-    UI.apiChat.push({ role: 'assistant', content: reply });
+    const reply = await patientChat(p, apiChat);
+    chat.push({ role: 'assistant', content: reply });
+    apiChat.push({ role: 'assistant', content: reply });
+    if (UI.chat === chat && window.VOICE) VOICE.say(reply, p);
   } catch (e) {
-    UI.chat.push({ role: 'assistant', content: '(연결 오류: ' + e.message + ')' });
-    UI.apiChat.pop(); // 실패한 user 메시지 제거하여 재시도 가능하게
+    chat.push({ role: 'assistant', content: '(연결 오류: ' + e.message + ')' });
+    apiChat.pop(); // 실패한 user 메시지 제거하여 재시도 가능하게
   }
   UI.busy = false;
+  if (UI.cur !== p || UI.chat !== chat) return;   // 그사이 창이 닫혔거나 다른 환자다
+  UI.touch();
   UI.renderChat();
 };
 
@@ -709,15 +846,35 @@ UI.renderExams = function () {
 };
 
 UI.doExam = function (id) {
-  const p = UI.cur;
   if (!UI.performed.includes(id)) UI.performed.push(id);
-  const exam = findExam(p.region, id);
-  const result = p.examResults[id] || '특이소견 없음.';
-  const log = document.getElementById('exam-log');
-  log.insertAdjacentHTML('beforeend',
-    '<div class="exam-result"><b>' + exam.name + '</b><br>' + escapeHtml(result) + '</div>');
-  log.scrollTop = log.scrollHeight;
   UI.renderExams();
+  UI.renderExamLog(id);
+  UI.touch();
+};
+
+// 검사 기록은 늘 '이 환자가 받은 검사'에서 새로 그린다. 예전에는 화면에 덧붙이기만
+// 해서 앞 환자의 결과가 다음 환자 화면에 그대로 남았다.
+UI.renderExamLog = function (focusId) {
+  const p = UI.cur;
+  const log = document.getElementById('exam-log');
+  log.innerHTML = UI.performed.map((id) => {
+    const exam = findExam(p.region, id);
+    if (!exam) return '';
+    const can3d = window.BODYMAP && BODYMAP.forExam(p, id);
+    const pick = UI.picks['exam:' + id];
+    return '<div class="exam-result' + (id === focusId ? ' fresh' : '') + '" data-id="' + id + '"><b>' + exam.name + '</b><br>' +
+      UI.bold(escapeHtml(p.examResults[id] || '이 검사의 소견이 준비되지 않았습니다. 다른 검사로 확인하세요.')) +
+      (can3d ? '<div class="exam-3d"><button type="button" class="btn-3d" data-3d="' + id + '">' + can3d.button + '</button>' +
+        (pick ? '<span class="' + (pick.ok ? 'ok' : 'warn') + '">' + (pick.ok ? '✓ 정확한 위치를 짚었습니다' : '△ 위치를 다시 확인해 보세요') + '</span>' : '') + '</div>' : '') +
+      '</div>';
+  }).join('');
+  log.querySelectorAll('.btn-3d').forEach((b) => b.addEventListener('click', () =>
+    BODYMAP.openExam(p, b.dataset['3d'], (r) => {
+      if (r && UI.cur === p) { UI.picks['exam:' + b.dataset['3d']] = r; UI.renderExamLog(b.dataset['3d']); UI.touch(); }
+    })));
+  const el = focusId && log.querySelector('[data-id="' + focusId + '"]');
+  if (el) el.scrollIntoView({ block: 'nearest' });
+  else log.scrollTop = 0;
 };
 
 // ── ③ 진단 ──
@@ -735,6 +892,23 @@ UI.IRRITABILITY = [
   { v: 'low', label: '낮음 — 강한 활동에서만 나타나고 곧바로 가라앉는다' },
 ];
 
+// 진료 방향 — 이 환자를 물리치료실에서 봐도 되는가.
+// 적신호 환자를 가려내는 것이 진단명을 맞히는 것보다 먼저다.
+UI.TRIAGE = [
+  { v: 'treat', label: '물리치료 진행 — 의뢰가 필요한 소견이 없다' },
+  { v: 'both', label: '물리치료와 의뢰 병행 — 치료하면서 의사 진료·추가 검사도 받게 한다' },
+  { v: 'hold', label: '치료 보류 · 즉시 의뢰 — 지금 물리치료를 하면 안 된다' },
+];
+// 정답: 환자에 정해 두었으면 그것을, 아니면 '의뢰'가 권고 중재에 있는지로 정한다.
+// 체중 관리처럼 급하지 않은 의뢰뿐인 환자(triageEither)는 두 답을 모두 인정한다.
+UI.triageKey = function (p) {
+  if (p.correctTriage) return { best: [p.correctTriage], part: p.partialTriage || [] };
+  const refer = p.treatments.some((t) => t.recommended && (RX.plans[p.id + ':' + t.id] || {}).proto === 'referral');
+  if (['p6', 'p12'].includes(p.id)) return { best: ['treat', 'both'], part: [] };
+  return refer ? { best: ['both'], part: ['treat'] } : { best: ['treat'], part: ['both'] };
+};
+UI.DX_MAX = { name: 6, stage: 1, irr: 1, triage: 2 };
+
 UI.renderDx = function () {
   const wrap = document.getElementById('dx-list');
   const radios = (name, opts, cls) => opts.map((o) =>
@@ -751,26 +925,31 @@ UI.renderDx = function () {
     '<div class="dx-inline">' + radios('stage', UI.STAGES, 'dx-chip') + '</div></div>' +
     '<div class="dx-section"><h4>3) 자극성 (irritability) — 조직이 자극에 얼마나 예민한가</h4>' +
     '<div class="dx-note">치료 강도를 정하는 기준입니다. 자극성이 높으면 낮은 등급의 가동술과 통증 없는 범위의 운동으로, 낮으면 끝범위·고부하로 갑니다.</div>' +
-    radios('irr', UI.IRRITABILITY, 'dx-opt') + '</div>';
-
-  wrap.querySelectorAll('input[name="dx"]').forEach((r) =>
-    r.addEventListener('change', () => { UI.selDx = r.value; }));
-  wrap.querySelectorAll('input[name="stage"]').forEach((r) =>
-    r.addEventListener('change', () => { UI.selStage = r.value; }));
-  wrap.querySelectorAll('input[name="irr"]').forEach((r) =>
-    r.addEventListener('change', () => { UI.selIrr = r.value; }));
+    radios('irr', UI.IRRITABILITY, 'dx-opt') + '</div>' +
+    '<div class="dx-section"><h4>4) 진료 방향 — 물리치료를 해도 되는 상태인가</h4>' +
+    '<div class="dx-note">문진과 검사에서 적신호가 있었는지 되짚어 보고 정하세요.</div>' +
+    radios('triage', UI.TRIAGE, 'dx-opt') + '</div>';
+  // 이어서 하는 진료라면 골라 둔 것을 되살린다
+  [['dx', 'selDx'], ['stage', 'selStage'], ['irr', 'selIrr'], ['triage', 'selTriage']].forEach(([name, key]) => {
+    wrap.querySelectorAll('input[name="' + name + '"]').forEach((r) => {
+      r.checked = UI[key] === r.value;
+      r.addEventListener('change', () => { UI[key] = r.value; UI.touch(); });
+    });
+  });
 };
 
 // ── ④ 치료계획 ──
 UI.renderTx = function () {
   const wrap = document.getElementById('tx-list');
-  wrap.innerHTML = UI.cur.treatments.map((t) =>
-    '<label class="tx-opt"><input type="checkbox" value="' + t.id + '"> ' + t.name + '</label>'
+  wrap.innerHTML = VISIT.plan(UI.cur) + '<h4 class="visit-h">적용할 중재 (여러 개 고르기)</h4>' + UI.cur.treatments.map((t) =>
+    '<label class="tx-opt"><input type="checkbox" value="' + t.id + '"' + (UI.selTx.includes(t.id) ? ' checked' : '') + '> ' + t.name + '</label>'
   ).join('');
-  wrap.querySelectorAll('input').forEach((c) => {
+  VISIT.bindPlan(wrap);
+  wrap.querySelectorAll('.tx-opt input').forEach((c) => {
     c.addEventListener('change', () => {
-      UI.selTx = [...wrap.querySelectorAll('input:checked')].map((x) => x.value);
+      UI.selTx = [...wrap.querySelectorAll('.tx-opt input:checked')].map((x) => x.value);
       UI.renderRx();   // 고른 중재가 바뀌면 처방 화면도 따라간다
+      UI.touch();
     });
   });
   UI.renderRx();
@@ -833,7 +1012,7 @@ UI.renderRx = function () {
       '<span class="rx-progress">' + done + '/' + total + '</span></summary>' +
       '<div class="rx-body"><div class="rx-proto">' + spec.name +
       (spec.ref ? '<div class="rx-ref">' + spec.ref + '</div>' : '') + '</div>' +
-      fields +
+      UI.rx3dHtml(p, t) + fields +
       '<div class="rx-card-foot"><button type="button" class="rx-clear" data-tx="' + t.id + '">이 처방 초기화</button></div>' +
       '</div></details>';
   }).join('');
@@ -847,12 +1026,32 @@ UI.renderRx = function () {
       fld.querySelectorAll('.rx-opt').forEach((l) => l.classList.toggle('on', l.contains(r)));
       UI.refreshRxProgress(txId);
       UI.updateRxBadge();
+      UI.saveDraft();
     });
   });
+  wrap.querySelectorAll('.btn-3d').forEach((b) => b.addEventListener('click', () => {
+    const t = p.treatments.find((x) => x.id === b.dataset['3d']);
+    BODYMAP.openTx(p, t, (r) => {
+      if (!r || UI.cur !== p) return;
+      UI.picks['tx:' + t.id] = r;
+      b.parentNode.outerHTML = UI.rx3dHtml(p, t);
+      UI.saveDraft();
+    });
+  }));
   wrap.querySelectorAll('.rx-clear').forEach((b) => {
-    b.addEventListener('click', () => { delete UI.selRx[b.dataset.tx]; UI.renderRx(); });
+    b.addEventListener('click', () => { delete UI.selRx[b.dataset.tx]; UI.renderRx(); UI.saveDraft(); });
   });
   UI.updateRxBadge();
+};
+
+// 전극·손을 어디에 놓을지 3D 인체에서 직접 짚는 단추 (점수에는 넣지 않는다)
+UI.rx3dHtml = function (p, t) {
+  const c = window.BODYMAP && BODYMAP.forTx(p, t);
+  if (!c) return '';
+  const pick = UI.picks['tx:' + t.id];
+  if (pick) return '<div class="rx-3d"><span class="' + (pick.ok ? 'ok' : 'warn') + '">' +
+    (pick.ok ? '✓ 적용 위치를 정확히 짚었습니다' : '△ 적용 위치가 벗어났습니다. 해설에서 확인하세요') + '</span></div>';
+  return '<div class="rx-3d"><button type="button" class="btn-3d" data-3d="' + t.id + '">' + c.button + '</button></div>';
 };
 
 // 카드를 다시 그리지 않고 진행 표시만 갱신한다 (열어 둔 카드가 닫히지 않도록)
@@ -904,6 +1103,7 @@ UI.submit = async function () {
   if (!UI.selDx) { alert('진단명을 선택하세요. (③ 진단 탭)'); UI.showTab('dx'); return; }
   if (!UI.selStage) { alert('단계(급성/아급성/만성)를 판정하세요. (③ 진단 탭)'); UI.showTab('dx'); return; }
   if (!UI.selIrr) { alert('자극성(irritability)을 판정하세요. (③ 진단 탭)'); UI.showTab('dx'); return; }
+  if (!UI.selTriage) { alert('진료 방향(치료 진행 · 의뢰)을 판정하세요. (③ 진단 탭)'); UI.showTab('dx'); return; }
   if (UI.selTx.length === 0) { alert('치료계획을 1개 이상 선택하세요. (④ 치료계획 탭)'); UI.showTab('tx'); return; }
   const incomplete = UI.rxIncomplete();
   if (incomplete.length) {
@@ -915,19 +1115,20 @@ UI.submit = async function () {
     if (!confirm('문진 대화가 거의 없습니다. 이대로 제출할까요? (문진 점수가 낮아집니다)')) return;
   }
   UI.busy = true;
+  UI.saveDraft();
   const btn = document.getElementById('btn-submit');
   btn.disabled = true; btn.textContent = '채점 중... (AI가 문진을 평가하고 있습니다)';
 
   const p = UI.cur;
   // 1) 문진 평가
   // 몇 초째 기다리는지 보여 준다. 아무 변화가 없으면 학생은 멈춘 줄 알고
-  // 새로고침해 버리는데, 그러면 진료 내용이 통째로 날아간다.
+  // 새로고침해 버리고, 그러면 채점을 처음부터 다시 해야 한다.
   const grade = await evaluateHistoryBounded(p, UI.apiChat, (sec) => {
     btn.textContent = '채점 중... (AI가 문진을 평가하고 있습니다 · ' + sec + '초)';
   });
   let histItems = grade.items;
   if (!grade.byAI && useAI()) {
-    UI.toast('AI 채점이 늦어 키워드 채점으로 처리했습니다. 점수는 정상적으로 기록됩니다.', 6000);
+    UI.toast('AI 채점이 늦어 내장 채점으로 처리했습니다. 점수는 정상적으로 기록됩니다.', 6000);
   }
   // 누락 항목 보정 (평가에 빠진 id는 미유도 처리)
   histItems = p.keyHistory.map((k) => {
@@ -944,22 +1145,24 @@ UI.submit = async function () {
     ? (UI.performed.filter((id) => relevant.has(id)).length / UI.performed.length) * 2 : 0;
   const examScore = round1(base + eff);
 
-  // 3) 진단 채점 — 진단명 7점 + 단계 1.5점 + 자극성 1.5점
+  // 3) 진단 채점 — 진단명 6 + 단계 1 + 자극성 1 + 진료 방향 2
   let dxNameScore = 0;
-  if (UI.selDx === p.correctDx) dxNameScore = 7;
-  else if (p.partialDx.includes(UI.selDx)) dxNameScore = 3.5;
+  if (UI.selDx === p.correctDx) dxNameScore = UI.DX_MAX.name;
+  else if (p.partialDx.includes(UI.selDx)) dxNameScore = UI.DX_MAX.name / 2;
   const gradePick = (pick, right, partial) =>
-    pick === right ? 1.5 : ((partial || []).includes(pick) ? 0.75 : 0);
+    pick === right ? 1 : ((partial || []).includes(pick) ? 0.5 : 0);
   const stageScore = gradePick(UI.selStage, p.correctStage, p.partialStage);
   const irrScore = gradePick(UI.selIrr, p.correctIrritability, p.partialIrritability);
-  const dxScore = round1(dxNameScore + stageScore + irrScore);
+  const tri = UI.triageKey(p);
+  const triageScore = tri.best.includes(UI.selTriage) ? 2 : tri.part.includes(UI.selTriage) ? 1 : 0;
+  const dxScore = round1(dxNameScore + stageScore + irrScore + triageScore);
 
   // 4) 치료 채점 — 무엇을 할지
   const recTx = p.treatments.filter((t) => t.recommended);
   const gradeW = { A: 3, B: 2, C: 1 };
   const maxW = recTx.reduce((s, t) => s + (gradeW[t.grade] || 1), 0);
   const earned = recTx.filter((t) => UI.selTx.includes(t.id)).reduce((s, t) => s + (gradeW[t.grade] || 1), 0);
-  const badCount = p.treatments.filter((t) => !t.recommended && UI.selTx.includes(t.id)).length;
+  const badCount = p.treatments.filter((t) => !t.recommended && !t.neutral && UI.selTx.includes(t.id)).length;
   const txScore = round1(Math.max(0, Math.min(10, (earned / maxW) * 10 - badCount * 2)));
 
   // 5) 처방 채점 — 어떻게 할지
@@ -983,16 +1186,19 @@ UI.submit = async function () {
   const record = {
     done: true, when: new Date().toISOString(),
     chat: UI.chat, performed: UI.performed.slice(),
-    dx: UI.selDx, stage: UI.selStage, irritability: UI.selIrr,
+    dx: UI.selDx, stage: UI.selStage, irritability: UI.selIrr, triage: UI.selTriage,
+    picks: Object.assign({}, UI.picks),
     tx: UI.selTx.slice(), rx: JSON.parse(JSON.stringify(UI.selRx)), rxDetail,
     histItems,
+    visit: { goal: UI.goal, consent: UI.consent, soap: Object.assign({}, UI.soap) },
     scores: {
       hist: histScore, exam: examScore, dx: dxScore, tx: txScore, rx: rxScore,
-      dxName: dxNameScore, dxStage: stageScore, dxIrr: irrScore,
+      dxName: dxNameScore, dxStage: stageScore, dxIrr: irrScore, dxTriage: triageScore,
       total: round1(histScore + examScore + dxScore + txScore + rxScore),
     },
   };
   UI.state.records[p.id] = record;
+  UI.dropDraft(p.id);
   UI.save();
   markBedDone(p.id);
   UI.updateProgress();
@@ -1011,6 +1217,7 @@ UI.submit = async function () {
 
   btn.disabled = false; btn.textContent = '진료 완료 · 채점하기';
   UI.busy = false;
+  if (UI.cur !== p) return;
   document.querySelectorAll('.cm-tab').forEach((t) => { t.style.display = t.dataset.tab === 'result' ? '' : 'none'; });
   UI.showTab('result');
   UI.renderResult(record);
@@ -1029,12 +1236,14 @@ UI.renderResult = function (r) {
   // ⑤ 처방 단계가 생기기 전에 저장된 기록도 열 수 있어야 한다.
   // 그 시절 기록에는 rx·stage·irritability 가 아예 없으므로 0으로 채운다.
   const s = Object.assign({ rx: 0, dxName: r.scores.dx, dxStage: 0, dxIrr: 0 }, r.scores);
+  // 배점이 바뀌기 전(진단명 7 · 단계 1.5 · 자극성 1.5) 기록은 그때 배점으로 보여 준다
+  const dm = s.dxTriage == null ? { name: 7, stage: 1.5, irr: 1.5, triage: 0 } : UI.DX_MAX;
   const missedExams = p.requiredExams.filter((id) => !r.performed.includes(id));
   const relevant = new Set([...p.requiredExams, ...p.relatedExams]);
   const unnecessary = r.performed.filter((id) => !relevant.has(id));
   const dxChosen = p.diagnosisOptions.find((d) => d.id === r.dx);
   const dxCorrect = p.diagnosisOptions.find((d) => d.id === p.correctDx);
-  const gradeLabel = { A: 'A(강력 권고)', B: 'B(권고)', C: 'C(약한 근거)', X: '비권고/부적절' };
+  const gradeLabel = { A: 'A(강력 권고)', B: 'B(권고)', C: 'C(약한 근거)', D: 'D(근거 상충)', E: 'E(이론·기초연구)', F: 'F(전문가 의견)', X: '비권고/부적절' };
 
   let html = '<div class="result-head"><h3>진료 결과 리포트 — ' + p.name + '</h3>' +
     '<div class="total-score">' + s.total + ' <small>/ 50점</small></div></div>';
@@ -1048,43 +1257,51 @@ UI.renderResult = function (r) {
   // 문진 상세
   html += '<details open><summary>① 문진 상세 — 핵심 항목 ' + r.histItems.filter((i) => i.elicited).length + '/' + r.histItems.length + ' 유도</summary><ul>';
   r.histItems.forEach((i) => {
-    html += '<li class="' + (i.elicited ? 'ok' : 'miss') + '">' + (i.elicited ? '✓' : '✗') + ' ' + i.label + '</li>';
+    html += '<li class="' + (i.elicited ? 'ok' : 'miss') + '">' + (i.elicited ? '✓' : '✗') + ' ' + i.label + UI.missTip(p, i) + '</li>';
   });
-  html += '</ul></details>';
+  html += '</ul>';
+  if (useAI() && r.chat && r.chat.length > 1) {
+    html += '<div id="ai-fb">' + (r.aiFeedback ? '<div class="explain">' + escapeHtml(r.aiFeedback) + '</div>'
+      : '<button type="button" class="btn-secondary" id="btn-ai-fb">AI 지도교수의 문진 피드백 받기</button>') + '</div>';
+  }
+  html += '</details>';
 
   // 검사 상세
   html += '<details open><summary>② 검사 상세</summary>';
   if (missedExams.length) {
-    html += '<p class="miss"><b>누락된 필수검사:</b> ' + missedExams.map((id) => findExam(p.region, id).name).join(', ') + '</p>';
+    html += '<p class="miss"><b>빠뜨린 필수검사:</b> ' + missedExams.map((id) => findExam(p.region, id).name).join(', ') + '</p>';
   } else {
     html += '<p class="ok">필수검사를 모두 시행했습니다. 훌륭합니다!</p>';
   }
   if (unnecessary.length) {
     html += '<p class="warn"><b>관련성 낮은 검사:</b> ' + unnecessary.map((id) => findExam(p.region, id).name).join(', ') + '</p>';
   }
-  html += '</details>';
+  html += VISIT.meaning(p, r) + UI.pickSummary(p, r) + '</details>';
 
   // 진단 상세 — 진단명 · 단계 · 자극성
   const labelOf = (list, v) => { const o = list.find((x) => x.v === v); return o ? o.label : '(미선택)'; };
   const verdict = (got, full) => got === full ? 'ok' : got > 0 ? 'warn' : 'miss';
   html += '<details open><summary>③ 진단 해설 — ' + s.dx + '/10 ' +
-    '(진단명 ' + s.dxName + '/7 · 단계 ' + s.dxStage + '/1.5 · 자극성 ' + s.dxIrr + '/1.5)</summary>';
-  html += '<p>선택한 진단: <b class="' + verdict(s.dxName, 7) + '">' + (dxChosen ? dxChosen.name : '-') + '</b></p>';
-  if (s.dxName < 7) html += '<p>정답: <b class="ok">' + dxCorrect.name + '</b></p>';
+    '(진단명 ' + s.dxName + '/' + dm.name + ' · 단계 ' + s.dxStage + '/' + dm.stage + ' · 자극성 ' + s.dxIrr + '/' + dm.irr +
+    (dm.triage ? ' · 진료 방향 ' + s.dxTriage + '/' + dm.triage : '') + ')</summary>';
+  html += '<p>선택한 진단: <b class="' + verdict(s.dxName, dm.name) + '">' + (dxChosen ? dxChosen.name : '-') + '</b></p>';
+  if (s.dxName < dm.name) html += '<p>정답: <b class="ok">' + dxCorrect.name + '</b></p>';
   html += '<p class="explain">' + p.dxExplanation + '</p>';
 
   html += '<table class="tx-table"><tr><th>판정 항목</th><th>내가 고른 것</th><th>정답</th><th>해설</th></tr>' +
-    '<tr class="' + verdict(s.dxStage, 1.5) + '"><td>단계</td><td>' + labelOf(UI.STAGES, r.stage) + '</td>' +
+    '<tr class="' + verdict(s.dxStage, dm.stage) + '"><td>단계</td><td>' + labelOf(UI.STAGES, r.stage) + '</td>' +
     '<td>' + labelOf(UI.STAGES, p.correctStage) + '</td><td>' + p.stageNote + '</td></tr>' +
-    '<tr class="' + verdict(s.dxIrr, 1.5) + '"><td>자극성</td><td>' + labelOf(UI.IRRITABILITY, r.irritability) + '</td>' +
+    '<tr class="' + verdict(s.dxIrr, dm.irr) + '"><td>자극성</td><td>' + labelOf(UI.IRRITABILITY, r.irritability) + '</td>' +
     '<td>' + labelOf(UI.IRRITABILITY, p.correctIrritability) + '</td><td>' + p.irritabilityNote + '</td></tr>' +
+    (dm.triage ? '<tr class="' + verdict(s.dxTriage, dm.triage) + '"><td>진료 방향</td><td>' + labelOf(UI.TRIAGE, r.triage) + '</td>' +
+      '<td>' + UI.triageKey(p).best.map((v) => labelOf(UI.TRIAGE, v)).join('<br>또는 ') + '</td><td>' + (p.triageNote || UI.triageDefaultNote(p)) + '</td></tr>' : '') +
     '</table></details>';
 
   // 치료 상세
-  html += '<details open><summary>④ 치료계획 상세 (CPG 권고등급 기준)</summary><table class="tx-table"><tr><th>중재</th><th>등급</th><th>선택</th><th>비고</th></tr>';
+  html += '<details open><summary>④ 치료계획 상세 (권고등급 기준)</summary><table class="tx-table"><tr><th>중재</th><th>등급</th><th>선택</th><th>비고</th></tr>';
   p.treatments.forEach((t) => {
     const sel = r.tx.includes(t.id);
-    const cls = t.recommended ? (sel ? 'ok' : 'miss') : (sel ? 'bad-pick' : '');
+    const cls = t.recommended ? (sel ? 'ok' : 'miss') : (sel ? (t.neutral ? 'neutral-pick' : 'bad-pick') : '');
     html += '<tr class="' + cls + '"><td>' + t.name + '</td><td>' + (gradeLabel[t.grade] || t.grade) + '</td><td>' +
       (sel ? '✔' : '—') + '</td><td>' + t.note + '</td></tr>';
   });
@@ -1107,7 +1324,7 @@ UI.renderResult = function (r) {
         '<div class="rx-result-head"><b>' + t.name + '</b>' +
         '<span class="rx-result-score">' + (pct == null ? '채점 제외 (이 환자에게 권고되지 않는 중재)' : '처방 정확도 ' + pct + '%') + '</span></div>' +
         '<div class="rx-result-proto">' + spec.name + '</div>';
-      html += '<table class="tx-table"><tr><th>항목</th><th>내 처방</th><th>CPG 권장</th></tr>';
+      html += '<table class="tx-table"><tr><th>항목</th><th>내 처방</th><th>권장</th></tr>';
       spec.fields.forEach((f) => {
         const mine = (d.chosen || {})[f.id];
         const hasKey = spec.best[f.id] != null;
@@ -1123,11 +1340,51 @@ UI.renderResult = function (r) {
       html += '</div>';
     });
   }
-  html += '</details>';
+  html += '</details>' + VISIT.result(p, r);
 
   document.getElementById('pane-result').innerHTML =
-    '<div class="result-scroll">' + html + '</div>' +
-    '<div class="result-actions"><button onclick="UI.closeConsult()" class="btn-primary">물리치료실로 돌아가기</button></div>';
+    '<div class="result-scroll">' + UI.bold(html) + '</div>' +
+    '<div class="result-actions">' +
+    (window.FOLLOWUP ? '<button type="button" class="btn-secondary" id="btn-followup">' + FOLLOWUP.buttonLabel(r) + '</button> ' : '') +
+    '<button onclick="UI.closeConsult()" class="btn-primary">물리치료실로 돌아가기</button></div>';
+  const fu = document.getElementById('btn-followup');
+  if (fu) fu.addEventListener('click', () => FOLLOWUP.open(p, r));
+  const fb = document.getElementById('btn-ai-fb');
+  if (fb) fb.addEventListener('click', async () => {
+    fb.disabled = true; fb.textContent = '대화를 읽고 있습니다…';
+    try {
+      const chat = r.chat.slice(1);
+      r.aiFeedback = await historyFeedback(p, chat, r.histItems);
+      UI.save();
+      const box = document.getElementById('ai-fb');
+      if (box && UI.cur === p) box.innerHTML = '<div class="explain">' + escapeHtml(r.aiFeedback) + '</div>';
+    } catch (e) { fb.disabled = false; fb.textContent = '피드백을 받지 못했습니다. 다시 시도'; }
+  });
+};
+
+// 놓친 문진 항목마다 모범 질문과 묻는 까닭을 붙인다
+UI.missTip = function (p, item) {
+  if (item.elicited) return '';
+  const t = HISTORY.tip(p, item.id);
+  if (!t.q) return '';
+  return '<div class="miss-tip">이렇게 물어보세요: “' + escapeHtml(t.q) + '”<br>' + escapeHtml(t.why) + '</div>';
+};
+UI.triageDefaultNote = function (p) {
+  const k = UI.triageKey(p);
+  if (k.best.length > 1) return '즉시 의뢰할 적신호는 없다. 체중 관리 상담은 치료와 함께 권할 수 있어 두 답을 모두 인정한다.';
+  return k.best[0] === 'both'
+    ? '적신호는 없지만 의사의 판단이나 추가 검사가 필요한 부분이 있어, 치료를 하면서 의뢰를 함께 진행한다.'
+    : '문진과 검사에서 적신호가 없고 물리치료 적응증이 뚜렷하다. 반응이 없거나 악화되면 그때 의뢰한다.';
+};
+UI.pickSummary = function (p, r) {
+  const keys = Object.keys(r.picks || {});
+  if (!keys.length) return '';
+  return '<p><b>3D 위치 선택</b> (점수에는 넣지 않습니다)</p><ul>' + keys.map((k) => {
+    const [kind, id] = k.split(':');
+    const nm = kind === 'exam' ? (findExam(p.region, id) || {}).name : (p.treatments.find((t) => t.id === id) || {}).name;
+    const v = r.picks[k];
+    return '<li class="' + (v.ok ? 'ok' : 'warn') + '">' + (v.ok ? '✓ ' : '△ ') + nm + ' — ' + escapeHtml(v.text || '') + '</li>';
+  }).join('') + '</ul>';
 };
 
 // ── 종합 리포트 ──
@@ -1173,6 +1430,8 @@ UI.downloadReport = function () {
     if (missed.length) txt += '  · 놓친 문진: ' + missed.join(' / ') + '\n';
     const missedEx = p.requiredExams.filter((id) => !r.performed.includes(id)).map((id) => findExam(p.region, id).name);
     if (missedEx.length) txt += '  · 놓친 필수검사: ' + missedEx.join(' / ') + '\n';
+    txt += VISIT.report(p, r);
+    if (r.triage && !UI.triageKey(p).best.includes(r.triage)) txt += '  · 진료 방향 판정 오답\n';
     if (r.stage !== p.correctStage) txt += '  · 단계 판정 오답 (정답: ' + p.correctStage + ')\n';
     if (r.irritability !== p.correctIrritability) txt += '  · 자극성 판정 오답 (정답: ' + p.correctIrritability + ')\n';
     (r.rxDetail || []).filter((d) => d.accuracy != null && d.accuracy < 0.8).forEach((d) => {
@@ -1198,12 +1457,14 @@ function escapeHtml(s) {
 // ── 이벤트 바인딩 ──
 window.addEventListener('DOMContentLoaded', () => {
   UI.initStart();
+  if (window.VOICE) VOICE.init();
   document.querySelectorAll('.cm-tab').forEach((t) => {
     t.addEventListener('click', () => UI.showTab(t.dataset.tab));
   });
   document.getElementById('btn-close-consult').addEventListener('click', () => {
+    if (UI.busy && document.getElementById('btn-submit').disabled) { UI.notice('채점이 끝날 때까지 잠시만 기다려 주세요.'); return; }
     if (UI.cur && !UI.isDone(UI.cur.id)) {
-      if (!confirm('진료를 중단하고 나갈까요? (이 환자의 기록은 저장되지 않습니다)')) return;
+      if (!confirm('진료를 잠시 멈추고 나갈까요?\n지금까지 한 문진과 검사는 이 컴퓨터에 저장되고, 이 환자를 다시 열면 이어서 할 수 있습니다.')) return;
     }
     UI.closeConsult();
   });

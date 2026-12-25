@@ -21,6 +21,8 @@ const GAME = {
   tickers: [],
   nearPatient: null,
   locked: false,
+  freeLook: false,   // 마우스 고정이 막힌 곳에서 쓰는 대체 시점
+  edge: 0,           // 자유 시점에서 커서가 화면 끝에 닿은 정도 (-1~1)
   lastT: 0,
   // 마우스 감도 — 예전 값(0.0022)은 살짝만 움직여도 화면이 홱 돌아가서
   // 목표 환자를 지나쳤다. 절반으로 낮추고, 한 프레임에 들어오는 이동량도
@@ -65,11 +67,18 @@ function initGame() {
   buildElectroRoom();     // 전기치료실 (중앙 복도 + 커튼 베이)
   buildExerciseRoom();    // 운동치료실 (트랙·슬링·기구)
   buildHydroRoom();       // 수치료실 (보행 풀 · 전신 풀)
+  buildWing();            // 통합진료실 (복도 끝에 새로 낸 실)
+  buildWards();           // 네 실의 구운 방
+  buildLab();             // 스포츠재활·운동검사실 (도수치료실 · 통합진료실과 이어진다)
+  buildMotionLab();       // 동작분석실 (운동검사실 안쪽)
   buildContactShadows();
   // 반사는 방·장비가 모두 들어온 뒤에 붙인다 (비칠 대상이 있어야 한다)
   RENDER.buildFloorReflection(c.scene, c.ROOM);
   RENDER.buildComposer(c.renderer, c.scene, c.camera);
   bindControls();
+  if (window.MOTION) MOTION.start();
+  if (window.TOOLS) TOOLS.init();
+  if (window.SND) SND.init();
   animate();
 }
 
@@ -88,8 +97,8 @@ const PATIENT_POSES = {
   p1: { armR: 'neck', props: ['neckroll', 'blanket'] },                                        // 목통증 — 목에 손, 목 베개
   p2: { armR: 'belly', props: ['blanket'] },                                                   // 오십견 — 아픈 팔을 배 위에
   p3: { armR: 'belly', armL: 'belly', props: ['blanket'] },                                    // 손목터널 — 양손을 배 위에 모아 쉬는 자세
-  p4: { roll: -1.2, lift: 0.2, legR: { hip: 1.0, knee: 1.3 }, legL: { hip: 0.9, knee: 1.25 }, armR: 'forward', armL: 'forward' }, // 급성 허리통증 — 옆으로 웅크림
-  p5: { legR: { hip: 0.6, knee: 1.0, abd: 0.5 }, armR: 'hip' },                                // 엉덩관절 FAI — 다리 굽혀 벌림, 손은 사타구니
+  p4: { roll: -1.5, lift: 0.06, legR: { hip: 0.75, knee: 1.0, abd: -0.08 }, legL: { hip: 0.85, knee: 1.15, abd: -0.30 }, armR: 'forward', armL: 'forward' }, // 급성 허리통증 — 옆으로 웅크림
+  p5: { legR: { hip: 0.6, knee: 1.0, abd: 0.22 }, armR: 'hip' },                                // 엉덩관절 FAI — 다리 굽혀 벌림, 손은 사타구니
   p6: { legR: { hip: 0.15, knee: 0.25, abd: 0.35 }, armR: 'hip', armL: 'belly' },              // 엉덩관절 OA — 다리 바깥 돌림, 손은 엉덩관절
   p7: { legR: { hip: 0.7, knee: 1.25 }, armR: 'knee' },                                        // 반달연골 — 무릎 세우고 손으로 잡음
   p8: { legR: { hip: 0.22, knee: 0.44 }, props: ['bolsterKneeR', 'wrapKneeR', 'iceKneeR'] },   // ACL — 무릎 받침 + 압박붕대 + 얼음
@@ -103,13 +112,21 @@ const PATIENT_POSES = {
   p14: { armL: 'neck', props: ['blanket'] },                                                   // 목뼈 신경뿌리병증 — 환측 팔을 머리에 얹는 어깨벌림 완화 자세
   p15: { legR: { hip: 0.55, knee: 1.05 }, legL: { hip: 0.5, knee: 1.0 }, armR: 'belly', props: ['blanket'] }, // 허리뼈 신경뿌리병증 — 무릎 세워 신경 긴장을 던 자세
   p17: { legR: { hip: 0.20, knee: 0.40 }, props: ['bolsterKneeR', 'wrapKneeR', 'iceKneeR'] },  // MCL 삠 — 무릎 받침 + 압박붕대 + 얼음
+  // 추가 환자(patients5.js) — 앉거나 선 p24·p26·p28·p31 은 STANCES 를 쓴다
+  p23: { armR: 'belly', props: ['blanket'] },                                                  // 돌림근띠 힘줄병증 — 아픈 팔을 배 위에
+  p25: { legR: { hip: 0.10, knee: 0.06 }, props: ['pillowAnkleR', 'wrapKneeR', 'iceKneeR'] },  // 인공관절 — 받침은 오금이 아니라 발목 밑에
+  p27: { roll: Math.PI, lift: 0.2, foot: 'prone' },                                            // 넙다리뒤근육 손상 — 엎드림
+  p29: { roll: -1.5, lift: 0.06, legR: { hip: 0.75, knee: 1.0, abd: -0.08 }, legL: { hip: 0.85, knee: 1.15, abd: -0.36 }, armR: 'forward', armL: 'forward' }, // 말총증후군 의심 — 웅크림
+  p30: { legL: { hip: 0.24, knee: 0.20 }, armL: 'belly' },                                     // 깊은정맥혈전증 의심 — 부은 왼다리
+  p32: { legR: { hip: 0.18, knee: 0.35 }, armR: 'hip', armL: 'belly' },                        // 볼기근 힘줄병증 — 손은 엉덩이 옆
 };
 
 // 서 있는/앉아 있는 사람의 자세. 누운 리그를 그대로 세워서 쓴다.
 // (누운 리그는 "머리 -z, 발 +z, 배가 +y" 좌표계라, X축으로 90° 세우면
 //  머리 위·발 아래·배가 +z 를 보는 선 자세가 그대로 나온다.)
 const STANCES = {
-  stand:  { legR: { hip: 0.04 }, legL: { hip: -0.04 }, armR: 'hang', armL: 'hang' },
+  // 한쪽 다리에 체중을 싣고 반대쪽 무릎은 살짝 푼다. 두 다리를 똑같이 뻗으면 마네킹처럼 보인다
+  stand:  { legR: { hip: 0.0, abd: 0.03 }, legL: { hip: 0.13, knee: 0.20, abd: 0.07 }, armR: 'hang', armL: 'rest' },
   walk:   { legR: { hip: 0.42, knee: 0.10 }, legL: { hip: -0.30, knee: 0.30 }, armR: 'swingB', armL: 'swingF' },
   // 앉기: 엉덩관절·무릎 90°. seatY 는 골반뼈가 와야 할 높이(m) — 매트베드·리포머
   // 캐리지가 0.50~0.53 이라 그 위에 걸터앉는 높이로 잡았다. (사람 모델 전용:
@@ -118,7 +135,12 @@ const STANCES = {
   // 치료사가 환자 위로 손을 얹은 자세 (도수치료·촉진).
   // lean 은 허리를 숙이는 각(라디안) — 사람 모델에서만 쓴다. 곧게 선 채로
   // 팔만 뻗으면 손이 침대보다 한참 위에서 허공을 짚는다.
-  handson: { legR: { hip: 0.10 }, legL: { hip: -0.10 }, armR: 'reach', armL: 'reach', lean: 0.45 },
+  // 스포츠재활·운동검사실 — 자전거, 등속성 검사기, 한 발 서기 (다리는 motion.js 가 이어서 움직인다)
+  treadmill: { legR: { hip: 0.42, knee: 0.10 }, legL: { hip: -0.30, knee: 0.30 }, armR: 'rail', armL: 'rail' },
+  bike:   { legR: {}, legL: {}, armR: 'bar', armL: 'bar', lean: 0.30, seatY: 0.96 },
+  dyno:   { legR: { hip: 1.42, knee: 1.42 }, legL: { hip: 1.42, knee: 1.42 }, armR: 'grip', armL: 'grip', seatY: 0.83 },
+  oneleg: { legR: { hip: 0.55, knee: 1.05 }, legL: { hip: 0.06, knee: 0.10 }, armR: 'spread', armL: 'spread' },
+  handson: { legR: { hip: 0.24, knee: 0.16, abd: 0.03 }, legL: { hip: -0.12, knee: 0.05, abd: 0.05 }, armR: 'reach', armL: 'reach', lean: 0.45 },
 };
 
 // 환자복 원단 — 국내 병원 환자복의 연한 하늘색 세로 줄무늬.
@@ -229,10 +251,10 @@ function buildPatientProps(props, joints) {
       case 'bolsterKneeR': xCyl(V(kR.x, 0.06, kR.z), 0.09, 0.5, M.white); break;
       case 'bolsterKnees': xCyl(V(0, 0.055, kR.z), 0.07, 0.5, M.white); break;
       case 'wrapKneeR':   capsuleBetween(g, kR.clone().addScaledVector(dR, -0.09), kR.clone().addScaledVector(dR, 0.09), 0.085, M.white); break;
-      case 'iceKneeR':    boxAt(g, kR.clone().add(V(0, 0.11, 0)), 0.16, 0.06, 0.16, M.ice); break;
-      case 'pillowAnkleR': boxAt(g, V(aR.x, 0.10, aR.z), 0.34, 0.20, 0.32, M.white); break;
+      case 'iceKneeR':    { const q = KIT.softPillow(kR.x, kR.y + 0.085, kR.z, 0.095, 0.035, 0.11); q.material = M.ice; g.add(q); }; break;
+      case 'pillowAnkleR': g.add(KIT.softPillow(aR.x, 0.085, aR.z - 0.04, 0.20, 0.085, 0.20)); break;
       case 'wrapAnkleR':  capsuleBetween(g, aR.clone().addScaledVector(dR, -0.08), aR.clone().addScaledVector(dR, 0.08), 0.062, M.white); break;
-      case 'iceAnkleR':   boxAt(g, aR.clone().add(V(0, 0.12, 0)), 0.14, 0.06, 0.14, M.ice); break;
+      case 'iceAnkleR':   { const q = KIT.softPillow(aR.x, aR.y + 0.085, aR.z, 0.085, 0.032, 0.09); q.material = M.ice; g.add(q); }; break;
     }
   });
   return g;
@@ -240,6 +262,7 @@ function buildPatientProps(props, joints) {
 
 function buildPatientFigure(patient, opts) {
   const o = opts || {};
+  if (patient && patient.id && !o.preview) (GAME.stanceOf = GAME.stanceOf || {})[patient.id] = o.stance || 'lie'; // 첫 인사 문구가 실제 자세를 따르게
   // 리깅된 .glb 가 준비돼 있으면 그쪽을 쓴다. 못 불러왔으면 아래의 캡슐 인형이
   // 그대로 동작한다 — 수업 중에 사람이 통째로 안 보이는 것보다 낫다.
   if (window.HUMANS && HUMANS.enabled && HUMANS.loaded) {
@@ -545,31 +568,71 @@ function bindControls() {
   // 손가락으로 만진 직후에는 포인터 잠금을 걸지 않는다. 휴대폰에는 잠금이
   // 없어서 실패할 뿐 아니라, 화면을 밀어 둘러보다 손을 떼면 click 이 같이
   // 발생해 매번 거부된 요청이 콘솔에 쌓인다.
-  dom.addEventListener('pointerdown', (e) => { GAME.lastTouch = e.pointerType === 'touch'; });
-  dom.addEventListener('click', () => {
-    if (UI.isModalOpen() || GAME.lastTouch) return;
-    const p = dom.requestPointerLock();
-    if (p && p.catch) p.catch(() => { /* 잠금을 못 걸어도 버튼으로 조작할 수 있다 */ });
+  let downX = 0, downY = 0;
+  dom.addEventListener('pointerdown', (e) => {
+    GAME.lastTouch = e.pointerType === 'touch';
+    downX = e.clientX; downY = e.clientY;
   });
+  // 마우스 고정(포인터 잠금)은 막는 곳이 있다 — 다른 앱 안에 끼워 넣은 브라우저,
+  // 일부 LMS 화면. 예전에는 거기서 시점도 E키도 전부 멈췄다. 고정이 안 되면
+  // 커서를 그대로 둔 채 움직인 만큼 돌아보는 '자유 시점'으로 대신한다.
+  const freeLook = (on) => {
+    GAME.freeLook = on; GAME.edge = 0;
+    document.body.classList.toggle('looking', on || GAME.locked);
+  };
+  dom.addEventListener('click', (e) => {
+    if (UI.isModalOpen() || GAME.lastTouch) return;
+    if (window.HO && HO.active && (GAME.locked || GAME.freeLook)) { HO.apply(); return; }
+    if (Math.hypot(e.clientX - downX, e.clientY - downY) > 6) return;   // 끌어서 본 것
+    if (!dom.requestPointerLock) { freeLook(true); return; }
+    try {
+      const p = dom.requestPointerLock();
+      if (p && p.catch) p.catch(() => { if (!GAME.locked) freeLook(true); });
+    } catch (err) { freeLook(true); }
+  });
+  document.addEventListener('pointerlockerror', () => { if (!GAME.locked) freeLook(true); });
   document.addEventListener('pointerlockchange', () => {
     GAME.locked = document.pointerLockElement === dom;
-    document.getElementById('hud-hint').style.display = GAME.locked ? 'none' : 'flex';
+    freeLook(false);
   });
+  document.addEventListener('mouseleave', () => { GAME.edge = 0; });
+  window.addEventListener('blur', () => { GAME.keys = {}; GAME.edge = 0; });
   document.addEventListener('mousemove', (e) => {
-    if (!GAME.locked) return;
+    if (UI.isModalOpen()) return;
+    const dragging = !GAME.locked && !GAME.freeLook && !GAME.lastTouch && (e.buttons & 1) && e.target === dom;
+    if (!GAME.locked && !GAME.freeLook && !dragging) return;
     // 마우스가 튀는 순간(창 전환·저가 광마우스)에는 movementX가 수백까지 올라간다.
     // 한 프레임 회전량을 제한하지 않으면 그때 화면이 통째로 돌아가 버린다.
     const cap = (v) => Math.max(-90, Math.min(90, v));
-    GAME.yaw -= cap(e.movementX) * GAME.mouseSens;
-    GAME.pitch -= cap(e.movementY) * GAME.mouseSens;
+    // 커서가 화면 끝에 걸리는 자유 시점에서는 조금 더 크게 돈다
+    const sens = GAME.locked ? GAME.mouseSens : GAME.touchSens;
+    GAME.yaw -= cap(e.movementX) * sens;
+    GAME.pitch -= cap(e.movementY) * sens;
     GAME.pitch = Math.max(-1.2, Math.min(1.2, GAME.pitch));
+    // 커서가 좌우 끝에 닿으면 그쪽으로 계속 돈다 — 아니면 한 바퀴를 못 본다
+    const m = Math.max(36, window.innerWidth * 0.06);
+    GAME.edge = !GAME.freeLook || e.target !== dom ? 0
+      : e.clientX < m ? -(1 - e.clientX / m) : e.clientX > window.innerWidth - m ? 1 - (window.innerWidth - e.clientX) / m : 0;
   });
   document.addEventListener('keydown', (e) => {
+    if (UI.isModalOpen() || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName || '')) return;
     GAME.keys[e.code] = true;
-    if (e.code === 'KeyE' && GAME.nearPatient && GAME.locked) {
-      document.exitPointerLock();
+    if (/^Arrow|^Space$/.test(e.code)) e.preventDefault();
+    if (e.code === 'Escape') freeLook(false);
+    if (window.HO && HO.active) { HO.key(e); if (!HO.active) freeLook(false); return; }
+    if (e.code === 'KeyF' && !e.repeat && GAME.nearPatient && window.HO && HO.has(GAME.nearPatient.id)) {
+      if (document.pointerLockElement) document.exitPointerLock();
+      freeLook(false);
+      HO.open(GAME.nearPatient);
+      return;
+    }
+    if (e.code !== 'KeyE' || e.repeat) return;
+    if (GAME.nearPatient) {
+      e.preventDefault();
+      if (document.pointerLockElement) document.exitPointerLock();
+      freeLook(false);
       UI.openConsult(GAME.nearPatient);
-    } else if (e.code === 'KeyE' && GAME.nearDesk && GAME.locked) {
+    } else if (GAME.nearDesk) {
       // 접수 데스크는 모달을 열지 않는다 — 포인터 잠금을 풀지 않고
       // 말풍선만 띄워야 계속 걸어다니며 물어볼 수 있다.
       UI.askDesk(GAME.nearDesk);
@@ -671,6 +734,7 @@ function bindScreenPad() {
   if (eBtn) {
     eBtn.addEventListener('click', (e) => {
       e.preventDefault();
+      if (window.HO && HO.active) { HO.apply(); return; }
       if (!GAME.nearPatient) {
         if (GAME.nearDesk) UI.askDesk(GAME.nearDesk);
         return;
@@ -702,10 +766,13 @@ function movePlayer(dt) {
   let dx = (fx * cos - fz * sin) * GAME.player.speed * dt;
   let dz = (-fx * sin - fz * cos) * GAME.player.speed * dt;
   let nx = GAME.player.x + dx, nz = GAME.player.z + dz;
-  // 방 경계
-  const mx = GAME.ROOM.w / 2 - 0.4, mz = GAME.ROOM.d / 2 - 0.4;
-  nx = Math.max(-mx, Math.min(mx, nx));
-  nz = Math.max(-mz, Math.min(mz, nz));
+  // 방과 문을 이은 네모들 밖으로는 못 나간다 — 벗어나면 가장 가까운 자리로 미끄러진다
+  let bd = Infinity, bx = nx, bz = nz;
+  GAME.walkRects().forEach((r) => {
+    const cx = Math.max(r.x0, Math.min(r.x1, nx)), cz = Math.max(r.z0, Math.min(r.z1, nz)), d = (cx - nx) ** 2 + (cz - nz) ** 2;
+    if (d < bd) { bd = d; bx = cx; bz = cz; }
+  });
+  nx = bx; nz = bz;
   // 침대·장비 충돌 (밀어내기)
   [...GAME.beds, ...(GAME.obstacles || [])].forEach((b) => {
     if (Math.abs(nx - b.cx) < b.hw && Math.abs(nz - b.cz) < b.hd) {
@@ -725,21 +792,20 @@ function movePlayer(dt) {
 // 하유리가 뜨고, 정작 눈앞의 표민아는 그보다 멀어 가려졌다.
 // 개구부(문)는 따지지 않아도 된다. 문을 지나 마주 보는 거리는 판정 반경보다 멀다.
 function sameRoom(px, pz, cx, cz) {
-  const Z = GAME.ZONE;
-  const side = (a, b, at) => (a < at) === (b < at);
-  if (!side(px, cx, Z.divM)) return false;          // 도수 | 전기
-  if (!side(px, cx, Z.divE)) return false;          // 전기 | 운동
-  // 수치료실 경계는 운동치료실(+x) 안쪽에만 있다
-  if (px > Z.divE && cx > Z.divE && !side(pz, cz, Z.hydro.wallZ)) return false;
-  return true;
+  return GAME.roomAt(px, pz) === GAME.roomAt(cx, cz);
 }
 
 function updateInteraction() {
-  let best = null, bestDist = 2.6;
+  let best = null, bestDist = Infinity;
   GAME.beds.forEach((b) => {
     if (!sameRoom(GAME.player.x, GAME.player.z, b.cx, b.cz)) return;
     const d = Math.hypot(GAME.player.x - b.cx, GAME.player.z - b.cz);
-    if (d < bestDist) { bestDist = d; best = b; }
+    if (d >= 2.6) return;
+    // 자리가 붙어 있는 실에서는 더 가까운 쪽보다 바라보는 쪽 환자를 고른다
+    const facing = (-(b.cx - GAME.player.x) * Math.sin(GAME.yaw) - (b.cz - GAME.player.z) * Math.cos(GAME.yaw)) / Math.max(d, 0.01);
+    if (facing < -0.2 && d > 1.2) return;            // 등 뒤의 환자는 고르지 않는다
+    const score = d * (1 - 0.45 * facing);
+    if (score < bestDist) { bestDist = score; best = b; }
   });
   GAME.nearPatient = best ? best.patient : null;
 
@@ -765,7 +831,8 @@ function updateInteraction() {
     prompt.style.display = 'block';
     prompt.innerHTML = done
       ? '<b>E</b> — ' + best.patient.name + ' 진료 기록 다시 보기 <span class="done-tag">진료완료</span>'
-      : '<b>E</b> — <span class="p-name">' + best.patient.name + '</span> 환자 진료 시작 · “' + best.patient.chiefComplaint + '”';
+      : '<b>E</b> — <span class="p-name">' + best.patient.name + '</span> 환자 진료 시작 · “' + best.patient.chiefComplaint + '”'
+        + (window.HO && HO.has(best.patient.id) ? '<br><b>F</b> — 도수치료실에서 직접 검사하기 (문진을 먼저 하세요)' : '');
   } else if (desk) {
     prompt.style.display = 'block';
     prompt.innerHTML = '<b>E</b> — <span class="p-name">' + desk.name + '</span> ' + desk.role + '에게 물어보기';
@@ -786,13 +853,20 @@ function animate() {
     releaseScreenPad();
   } else {
     // 포인터 잠금 없이도 이동한다 — 화면 조작판만 쓰는 학생도 있기 때문이다.
+    if (GAME.edge) GAME.yaw -= GAME.edge * GAME.turnSpeed * dt;
     if (GAME.turn) GAME.yaw -= GAME.turn * GAME.turnSpeed * dt;
     if (GAME.look) {
       GAME.pitch += GAME.look * GAME.turnSpeed * 0.6 * dt;
       GAME.pitch = Math.max(-1.2, Math.min(1.2, GAME.pitch));
     }
+    if (window.HO && HO.active) {                       // 직접 검사 방에 있는 동안은 그 방만 움직이고 그린다
+      HO.frame(dt);
+      if (window.TOOLS) TOOLS.frame(dt);
+      return;
+    }
     movePlayer(dt);
     GAME.tickers.forEach((f) => f(dt));
+    if (window.SND) SND.tick(dt);
   }
   GAME.camera.position.set(GAME.player.x, 1.6, GAME.player.z);
   GAME.camera.rotation.order = 'YXZ';
@@ -806,6 +880,7 @@ function animate() {
   if (modal && _frame % 4 !== 0) return;
 
   RENDER.render(GAME.renderer, GAME.scene, GAME.camera);
+  if (!modal && window.TOOLS) TOOLS.frame(dt);
   if (!modal) RENDER.tickPerf(GAME.renderer, GAME.scene, GAME.camera);
 
   const perf = document.getElementById('hud-perf');

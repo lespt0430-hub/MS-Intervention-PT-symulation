@@ -26,37 +26,212 @@ const HUMANS = {
   missing: [],
 };
 
-// 환자 12명 + 치료사 4명. tools/roster.json 과 같은 id 를 쓴다.
-HUMANS.IDS = ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8', 'p9', 'p10', 'p11', 'p12',
-  'staff_m', 'staff_m2', 'staff_f', 'staff_f2'];
+// 환자 서른여섯 명과 치료사 네 명 — 모두 tools/make_person.py 로 만든 한국인 모델이다.
+// 원본은 tools/pack_people.py 로 줄여 두었고, 여럿이 함께 쓰는 그림은 humans/tex/ 에 한 벌만 있다.
+HUMANS.STAFF = ['staff_km', 'staff_kf', 'staff_km2', 'staff_kf2'];
+HUMANS.ALIAS = {};                                  // 환자 id → 모델 id. p33~p36 은 이름이 같다
+for (let i = 1; i <= 32; i++) HUMANS.ALIAS['p' + i] = 'k' + i;
+HUMANS.IDS = Object.values(HUMANS.ALIAS).concat(['p33', 'p34', 'p35', 'p36'], HUMANS.STAFF);
+HUMANS.NEW = new Set(HUMANS.IDS);                   // 옷·머리색이 파일에 들어 있고 뼈의 축이 다르다
 
-// 치료사는 열두 자리에 서는데 모델이 둘뿐이라 어디를 봐도 같은 사람이었다.
-// 남2·여2 를 번갈아 쓴다.
-HUMANS.STAFF = ['staff_m', 'staff_f', 'staff_m2', 'staff_f2'];
-
-// 하위분류 확장으로 늘어난 일곱 명(p13~p19)은 아직 전용 모델이 없다.
-// 전용 모델이 없으면 그 사람만 캡슐 인형으로 떨어져 혼자 딴 세상 사람이 되므로,
-// 성별·연령대가 가까운 기존 모델을 빌려 쓴다. 같은 실에서 같은 얼굴이 마주
-// 보이지 않도록 배치를 보고 짝을 지었다 (예: p19 는 수치료실이라 전기치료실의 p8 을 쓴다).
-// tools/build-humans.mjs 로 전용 모델을 뽑으면 여기서 해당 줄만 지우면 된다.
-HUMANS.ALIAS = {
-  p13: 'p12',   // 여 42 ← 여 48
-  p14: 'p7',    // 남 51 ← 남 52
-  p15: 'p4',    // 남 34 ← 남 38
-  p16: 'p1',    // 여 29 ← 여 45
-  p17: 'p5',    // 남 20 ← 남 27
-  p18: 'p9',    // 여 25 ← 여 24
-  p19: 'p8',    // 여 23 ← 여 22
-  // CPG 밖의 세 명(p20~p22)도 마찬가지다. 셋 다 운동치료실에 서므로
-  // 같은 실 안에서 얼굴이 겹치지 않는 모델을 골랐다 — p22 는 슬링의
-  // p10 과 1.4m 거리라 p10 모델만은 쓸 수 없다.
-  p20: 'p8',    // 여 14 ← 여 22 (p19 는 수치료실이라 겹치지 않는다)
-  p21: 'p9',    // 여 28 ← 여 24
-  p22: 'p5',    // 남 21 ← 남 27
+// 피부톤 — 원본 그림마다 밝기가 크게 달라(그을린 사람, 지나치게 흰 사람) 한국인 평균 살색 쪽으로 7할쯤 당긴다.
+// 남은 3할이 사람마다의 차이로 남는다.
+HUMANS.skinTone = function (mat) {
+  const im = mat.map && mat.map.image, want = [0.62, 0.40, 0.295];      // 선형 값
+  if (!im) { mat.color.setRGB(0.90, 0.84, 0.80); return; }
+  const c = document.createElement('canvas'); c.width = c.height = 32; const x = c.getContext('2d', { willReadFrequently: true });
+  x.drawImage(im, 0, 0, 32, 32); const d = x.getImageData(0, 0, 32, 32).data, s = [0, 0, 0]; let n = 0;
+  for (let i = 0; i < d.length; i += 4) { if (d[i] < 70 || d[i + 3] < 200) continue; n++; for (let k = 0; k < 3; k++) s[k] += Math.pow(d[i + k] / 255, 2.2); }
+  if (!n) return;
+  const f = want.map((w, k) => Math.max(0.55, Math.min(1.8, Math.pow(w / (s[k] / n), 0.7)))); mat.color.setRGB(f[0], f[1], f[2]);
+};
+// 팔을 내리면 헐렁한 소매가 어깨 위로 불룩 솟는다. 위팔뼈에서 멀리 떨어진 천을 팔 쪽으로 당겨 둔다.
+HUMANS.slimSleeve = function (o) {
+  const sk = o.skeleton, geo = o.geometry; if (!sk || geo.userData.slim) return; geo.userData.slim = true;
+  const P = geo.attributes.position, I = geo.attributes.skinIndex, W = geo.attributes.skinWeight, v = new THREE.Vector3(), q = new THREE.Vector3();
+  sk.bones.forEach((b, k) => {
+    if (!/(Right|Left)Arm$/.test(b.name)) return;
+    const c = b.children.find((x) => /ForeArm/.test(x.name)); if (!c) return;
+    const M = sk.boneInverses[k].clone().multiply(o.bindMatrix), inv = M.clone().invert(), len = c.position.length(), ax = c.position.clone().normalize(), cap = len * 0.215;
+    for (let i = 0; i < P.count; i++) {
+      let w = 0; for (let n = 0; n < 4; n++) if (I.getComponent(i, n) === k) w += W.getComponent(i, n);
+      if (w < 0.15) continue;
+      v.fromBufferAttribute(P, i).applyMatrix4(M); const t = v.dot(ax); q.copy(v).addScaledVector(ax, -t); const r = q.length();
+      if (r <= cap) continue;
+      const f = Math.min(1, (w - 0.15) / 0.45), nr = r + (cap + (r - cap) * 0.30 - r) * f;
+      v.copy(ax).multiplyScalar(t).addScaledVector(q, nr / r).applyMatrix4(inv); P.setXYZ(i, v.x, v.y, v.z);
+    }
+  });
+  P.needsUpdate = true;
+};
+// 윗옷 자락에 가려지는 바지 윗부분을 잘라 낸다. 남겨 두면 허리를 굽힐 때마다 윗옷을 뚫고 나온다.
+HUMANS.trimPants = function (root, staff) {
+  const find = (re) => { let m = null; root.traverse((o) => { if (o.isSkinnedMesh && re.test(o.material.name)) m = o; }); return m; };
+  const top = find(/GarmentTop/), pants = find(/GarmentPants/); if (!top || !pants || !pants.geometry.index) return;
+  // 골반을 기준으로 한 꼭짓점의 높이와 둘레 방향(16칸)
+  const frame = (o) => {
+    const k = o.skeleton.bones.findIndex((b) => /Hips$/.test(b.name)), up = o.skeleton.bones[k].children.find((b) => /Spine$/.test(b.name)).position.clone().normalize();
+    const e = Math.abs(up.x) < 0.8 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 0, 1), a = e.addScaledVector(up, -e.dot(up)).normalize(), b = up.clone().cross(a);
+    const M = o.skeleton.boneInverses[k].clone().multiply(o.bindMatrix), v = new THREE.Vector3(), p = o.geometry.attributes.position, h = new Float32Array(p.count), s = new Uint8Array(p.count);
+    for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).applyMatrix4(M); h[i] = v.dot(up); s[i] = Math.floor((Math.atan2(v.dot(b), v.dot(a)) / Math.PI + 1) * 8) & 15; }
+    return { up, M, p, h, s };
+  };
+  const T = frame(top), Q = frame(pants), a = Array.from(T.h).sort((x, y) => x - y), hem = a[Math.floor(a.length * 0.03)], len = a[a.length - 1] - a[0], ix = pants.geometry.index.array, keep = [];
+  // 자락은 앞뒤 높이가 달라 둘레 방향마다 따로 잰다
+  const low = new Array(16).fill(Infinity); T.h.forEach((h, i) => { low[T.s[i]] = Math.min(low[T.s[i]], h); });
+  const at = (k) => { const m = Math.max(low[(k + 15) & 15], low[k], low[(k + 1) & 15]); return m < hem + len * 0.10 ? m : hem; }, cut = hem + len * (staff ? 0.015 : 0.05), v = new THREE.Vector3(), inv = Q.M.clone().invert();
+  for (let i = 0; i < ix.length; i += 3) if (Math.min(Q.h[ix[i]], Q.h[ix[i + 1]], Q.h[ix[i + 2]]) < cut) keep.push(ix[i], ix[i + 1], ix[i + 2]);
+  // 자락에 덮이는 띠는 몸 안쪽으로 밀어 넣는다
+  for (let i = 0; i < Q.p.count; i++) {
+    const f = Math.min(1, Math.max(0, (Q.h[i] - at(Q.s[i]) - len * 0.006) / (len * 0.03))); if (!f) continue;
+    v.fromBufferAttribute(Q.p, i).applyMatrix4(Q.M); const y = v.dot(Q.up); v.addScaledVector(Q.up, -y).multiplyScalar(1 - 0.13 * f).addScaledVector(Q.up, y).applyMatrix4(inv); Q.p.setXYZ(i, v.x, v.y, v.z);
+  }
+  Q.p.needsUpdate = true;
+  if (keep.length > ix.length * 0.6) pants.geometry.setIndex(keep);
+};
+// 윗옷에 완전히 덮이는 살은 그리지 않는다. 팔을 들 때 소매를 뚫고 나오던 살이 없어지고 그릴 면도 줄어든다.
+HUMANS.isMan = (id) => /^staff_km/.test(id) || PATIENTS.some((p) => p.sex === '남' && (HUMANS.ALIAS[p.id] || p.id) === id);
+HUMANS.trimSkin = function (root) {
+  const find = (re) => { let m = null; root.traverse((o) => { if (o.isSkinnedMesh && re.test(o.material.name)) m = o; }); return m; };
+  const top = find(/GarmentTop/), skin = find(/PT_Skin/); if (!top || !skin || !top.geometry.index || !skin.geometry.index) return 0;
+  const points = (o) => {
+    const k = o.skeleton.bones.findIndex((b) => /Hips$/.test(b.name)), M = o.skeleton.boneInverses[k].clone().multiply(o.bindMatrix), v = new THREE.Vector3(), p = o.geometry.attributes.position, a = new Float32Array(p.count * 3);
+    for (let i = 0; i < p.count; i++) v.fromBufferAttribute(p, i).applyMatrix4(M).toArray(a, i * 3);
+    return a;
+  };
+  const T = points(top), B = points(skin), lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
+  for (let i = 0; i < T.length; i++) { const c = i % 3; lo[c] = Math.min(lo[c], T[i]); hi[c] = Math.max(hi[c], T[i]); }
+  const R = Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) * 0.055, key = (x, y, z) => ((x + 50000) * 1e5 + y + 50000) * 1e5 + z + 50000;
+  // 옷의 열린 가장자리(목둘레·소매 끝·자락) — 이음새는 같은 자리의 점을 하나로 묶어 가려낸다
+  const id = new Map(), w = new Int32Array(T.length / 3), E = new Map(), ti = top.geometry.index.array;
+  for (let i = 0; i < w.length; i++) { const k = key(Math.round(T[i * 3] / R * 80), Math.round(T[i * 3 + 1] / R * 80), Math.round(T[i * 3 + 2] / R * 80)); if (!id.has(k)) id.set(k, i); w[i] = id.get(k); }
+  for (let i = 0; i < ti.length; i += 3) for (let e = 0; e < 3; e++) { const a = w[ti[i + e]], b = w[ti[i + (e + 1) % 3]]; if (a === b) continue; const k = a < b ? a * 1e6 + b : b * 1e6 + a; E.set(k, (E.get(k) || 0) + 1); }
+  const edge = new Set(); E.forEach((n, k) => { if (n === 1) { edge.add(Math.floor(k / 1e6)); edge.add(k % 1e6); } });
+  const cells = new Map(), cell = (a, i) => [0, 1, 2].map((c) => Math.floor(a[i * 3 + c] / R));
+  id.forEach((i) => { const k = key(...cell(T, i)); if (!cells.has(k)) cells.set(k, []); cells.get(k).push(i); });
+  const hidden = new Uint8Array(B.length / 3);
+  for (let i = 0; i < hidden.length; i++) {
+    const [x, y, z] = cell(B, i); let cover = false, open = false;
+    for (let a = -1; a < 2 && !open; a++) for (let b = -1; b < 2 && !open; b++) for (let c = -1; c < 2 && !open; c++) {
+      const L = cells.get(key(x + a, y + b, z + c)); if (!L) continue;
+      for (const j of L) { const d = Math.hypot(T[j * 3] - B[i * 3], T[j * 3 + 1] - B[i * 3 + 1], T[j * 3 + 2] - B[i * 3 + 2]); if (d < R) { cover = true; if (edge.has(j)) { open = true; break; } } }
+    }
+    hidden[i] = cover && !open ? 1 : 0;
+  }
+  const ix = skin.geometry.index.array, keep = [];
+  for (let i = 0; i < ix.length; i += 3) if (!(hidden[ix[i]] && hidden[ix[i + 1]] && hidden[ix[i + 2]])) keep.push(ix[i], ix[i + 1], ix[i + 2]);
+  if (keep.length > ix.length * 0.3) skin.geometry.setIndex(keep);
+  return (ix.length - keep.length) / 3;
+};
+// 여성 치료사의 이름표가 가슴 아래에 걸려 옆구리의 흰 조각처럼 보였다. 가슴 위쪽 옷 면에 맞춰 올려 붙인다.
+HUMANS.liftBadge = function (root) {
+  const find = (re) => { let m = null; root.traverse((o) => { if (o.isSkinnedMesh && re.test(o.material.name)) m = o; }); return m; };
+  const top = find(/GarmentTop/), tag = find(/Badge/); if (!top || !tag) return;
+  const frame = (o) => { const k = o.skeleton.bones.findIndex((b) => /Hips$/.test(b.name)); return { k, M: o.skeleton.boneInverses[k].clone().multiply(o.bindMatrix), p: o.geometry.attributes.position }; };
+  const read = (f) => Array.from({ length: f.p.count }, (_, i) => new THREE.Vector3().fromBufferAttribute(f.p, i).applyMatrix4(f.M));
+  const T = frame(top), G = frame(tag), cloth = read(T), q = read(G), up = top.skeleton.bones[T.k].children.find((b) => /Spine$/.test(b.name)).position.clone().normalize();
+  const mid = q.reduce((c, v) => c.add(v), new THREE.Vector3()).multiplyScalar(1 / q.length), h = cloth.map((v) => v.dot(up)), len = Math.max(...h) - Math.min(...h);
+  // 앞쪽 = 옷 중심에서 이름표를 향하는 수평 방향 가운데 몸의 좌우 성분을 뺀 것
+  const side = q.map((v) => v.clone().sub(mid)).map((v) => v.addScaledVector(up, -v.dot(up))).sort((a, b) => b.length() - a.length())[0].normalize(), front = side.clone().cross(up).normalize();
+  if (front.dot(mid.clone().sub(cloth.reduce((c, v) => c.add(v), new THREE.Vector3()).multiplyScalar(1 / cloth.length))) < 0) front.negate();
+  const lift = Math.max(...h) - len * 0.27 - mid.dot(up), inv = G.M.clone().invert();
+  const depth = (s, u) => { let w = 0, d = 0; cloth.forEach((v) => { const f = v.dot(front); if (f < mid.dot(front) - len * 0.25) return; const r = Math.hypot(v.dot(side) - s, v.dot(up) - u), k = Math.exp(-r * r / (len * len * 0.0022)); w += k; d += k * f; }); return d / w; };
+  q.forEach((v, i) => {
+    const s = v.dot(side), u = v.dot(up) + lift, d = depth(mid.dot(side), u) + len * 0.030 + (depth(s, u) - depth(mid.dot(side), u)) * 0.8;
+    v.set(0, 0, 0).addScaledVector(side, s).addScaledVector(up, u).addScaledVector(front, d).applyMatrix4(inv); G.p.setXYZ(i, v.x, v.y, v.z);
+  });
+  G.p.needsUpdate = true; tag.geometry.computeVertexNormals();
+};
+// 몸의 굴곡을 따라 흘러내리는 담요. 몸 꼭짓점의 높이를 격자로 떠서 천처럼 고르게 편다.
+HUMANS.drape = function (out, model) {
+  out.updateMatrixWorld(true);
+  const inv = out.matrixWorld.clone().invert(), v = new THREE.Vector3(), X0 = -0.43, S = 0.03, NX = 30, body = []; let zMax = 0, hip = 0;
+  model.traverse((o) => {
+    if (!o.isSkinnedMesh || !/GarmentPants|Shoes/.test(o.material.name)) return;
+    o.skeleton.update(); const p = o.geometry.attributes.position;
+    for (let i = 0; i < p.count; i += 1) { v.fromBufferAttribute(p, i); o.applyBoneTransform(i, v); v.applyMatrix4(o.matrixWorld).applyMatrix4(inv); body.push(v.x, v.y, v.z); zMax = Math.max(zMax, v.z); }
+    const h = o.skeleton.bones.find((b) => /Hips$/.test(b.name)); if (h) hip = h.getWorldPosition(new THREE.Vector3()).applyMatrix4(inv).z;
+  });
+  const Z0 = hip + 0.05, NZ = Math.ceil((Math.min(zMax, hip + 1.05) + 0.05 - Z0) / S), H = new Float32Array((NX + 1) * (NZ + 1));
+  for (let n = 0; n < body.length; n += 3) { const i = Math.round((body[n] - X0) / S), j = Math.round((body[n + 2] - Z0) / S); if (i < 0 || j < 0 || i > NX || j > NZ) continue; const k = j * (NX + 1) + i; H[k] = Math.max(H[k], body[n + 1]); }
+  const at = (a, i, j) => a[Math.min(NZ, Math.max(0, j)) * (NX + 1) + Math.min(NX, Math.max(0, i))], raw = H.slice();
+  for (let j = 0; j <= NZ; j++) for (let i = 0; i <= NX; i++) { let m = 0; for (let b = -1; b < 2; b++) for (let a = -1; a < 2; a++) m = Math.max(m, at(raw, i + a, j + b)); H[j * (NX + 1) + i] = m; }
+  const top = H.slice();
+  for (let r = 0; r < 9; r++) { const A = H.slice(); for (let j = 0; j <= NZ; j++) for (let i = 0; i <= NX; i++) { const k = j * (NX + 1) + i; H[k] = Math.max(top[k], (at(A, i - 1, j) + at(A, i + 1, j) + at(A, i, j - 1) + at(A, i, j + 1) + at(A, i, j) * 2) / 6); } }
+  const g = new THREE.PlaneGeometry(NX * S, NZ * S, NX, NZ), p = g.attributes.position;
+  for (let j = 0; j <= NZ; j++) for (let i = 0; i <= NX; i++) { const k = j * (NX + 1) + i, e = Math.abs(i / NX - 0.5) * 2, fold = Math.sin(j * 0.55 + i * 0.35) * 0.005 + Math.sin(i * 1.1 - j * 0.2) * 0.004; p.setXYZ(k, X0 + i * S, H[k] + 0.016 + fold - Math.max(0, e - 0.90) * 0.55, Z0 + j * S); }
+  g.computeVertexNormals();
+  const cloth = KIT.cache('blanketCloth', () => { const m = KIT.std(0x9fb4c4, { roughness: 0.97, envMapIntensity: 0.45 }).clone(); m.side = THREE.DoubleSide; m.bumpMap = HUMANS.surfaceMap('fabric'); m.bumpScale = 0.0014; return m; });
+  const m = new THREE.Mesh(g, cloth); m.castShadow = m.receiveShadow = true; m.userData.noBatch = true; out.add(m);
+};
+// 같은 그림은 그래픽 메모리에도 한 번만 올린다. pack_people.py 가 그림마다 'shared:지문' 이름을 붙여 둔다
+HUMANS.shareTexture = function (t) {
+  if (!t || !/^shared:/.test(t.name)) return;
+  const pool = HUMANS._pool || (HUMANS._pool = {}), first = pool[t.name];
+  if (!first) { pool[t.name] = t.source; return; }
+  if (first === t.source) return;
+  const old = t.source.data; t.source = first; t.needsUpdate = true;
+  if (old && old.close) old.close();
 };
 
-HUMANS.path = (id) => 'assets/' + (RENDER.tier === 'high' ? 'humans_high' : 'humans') + '/' + id + '.glb';
-HUMANS.fallbackPath = (id) => 'assets/humans/' + id + '.glb';
+// 옷 주름 펴기.
+//
+// 환자복 메시는 꼭짓점마다 법선이 들쭉날쭉해 구겨진 종이처럼 번들거렸다.
+// 모양은 그대로 두고 법선만 이웃끼리 여러 번 평균하면 면 옷감처럼 부드러워진다.
+// 삼각형 수도 파일 크기도 늘지 않고, 불러올 때 한 번만 계산한다.
+HUMANS.softenNormals = function (geo, rounds) {
+  const P = geo.attributes.position, N = geo.attributes.normal, ix = geo.index;
+  if (!ix || !N) return;
+  // 이음선에서 갈라진 꼭짓점은 같은 자리끼리 하나로 본다
+  const ids = new Map(), id = new Uint32Array(P.count);
+  for (let i = 0; i < P.count; i++) {
+    const k = Math.round(P.getX(i) * 2e4) + ',' + Math.round(P.getY(i) * 2e4) + ',' + Math.round(P.getZ(i) * 2e4);
+    if (!ids.has(k)) ids.set(k, ids.size);
+    id[i] = ids.get(k);
+  }
+  let a = new Float32Array(ids.size * 3);
+  for (let i = 0; i < P.count; i++) { const o = id[i] * 3; a[o] += N.getX(i); a[o + 1] += N.getY(i); a[o + 2] += N.getZ(i); }
+  const norm = (v) => { for (let o = 0; o < v.length; o += 3) { const l = Math.hypot(v[o], v[o + 1], v[o + 2]) || 1; v[o] /= l; v[o + 1] /= l; v[o + 2] /= l; } };
+  norm(a);
+  for (let r = 0; r < rounds; r++) {
+    const b = Float32Array.from(a);
+    for (let t = 0; t < ix.count; t += 3) {
+      const v = [id[ix.getX(t)] * 3, id[ix.getX(t + 1)] * 3, id[ix.getX(t + 2)] * 3];
+      for (let k = 0; k < 3; k++) {
+        const p = v[k], q = v[(k + 1) % 3], w = v[(k + 2) % 3];
+        for (let c = 0; c < 3; c++) b[p + c] += (a[q + c] + a[w + c]) * 0.5;
+      }
+    }
+    norm(b); a = b;
+  }
+  for (let i = 0; i < P.count; i++) { const o = id[i] * 3; N.setXYZ(i, a[o], a[o + 1], a[o + 2]); }
+  N.needsUpdate = true;
+};
+
+// 같은 모델을 나눠 쓰는 환자끼리 달라 보이게 한다 — 머리색(나이)·옷 색·키.
+// 재질만 나눠 갖고 형태와 텍스처는 함께 쓰므로 받을 파일은 그대로다.
+HUMANS.GOWNS = [0xd9e2e4, 0xe9dcc6, 0xd5dfcd, 0xe8d3cb, 0xdcd8e4, 0xf0e8d8];
+HUMANS.personalize = function (model, patient) {
+  const n = +String(patient.id).slice(1) || 0, age = +patient.age || 30;
+  const hair = new THREE.Color(age >= 72 ? 0xb9b4ad : age >= 62 ? 0x857d75 : age >= 54 ? 0x4b423b : [0x1d1613, 0x2c1d15, 0x3a261a, 0x18130f][n % 4]);
+  const gown = new THREE.Color(HUMANS.GOWNS[n % HUMANS.GOWNS.length]);
+  model.traverse((o) => {
+    if (!o.isMesh) return;
+    const hit = /Hair/.test(o.material.name) ? hair : /Garment/.test(o.material.name) ? gown : null;
+    if (!hit) return;
+    o.material = o.material.clone();
+    o.material.color.copy(hit);
+  });
+  if (HUMANS.ALIAS[patient.id]) model.scale.multiplyScalar(1 + ((n * 7) % 5 - 2) * 0.012);
+};
+
+// 옷 그림을 못 받았을 때 하얗게 두지 않으려고 적어 둔 옷의 대표색 (윗옷 바지)
+HUMANS.TINT = {'k1': 'f0f5f6 eff4f5', 'k2': 'f0f5f6 eff4f5', 'k3': 'f0f5f6 eff4f5', 'k4': 'f0f6f7 eff4f5', 'k5': 'f0f6f7 eff4f5', 'k6': 'f0f5f6 eff4f5', 'k7': '506776 303841', 'k8': 'f0f5f6 eff4f5', 'k9': '8f7393 2e333b', 'k10': '30718f 242a2f', 'k11': 'f0f6f7 eff4f5', 'k12': 'ac4d52 3d434c', 'k13': 'f0f5f6 eff4f5', 'k14': 'f0f6f7 eff4f5', 'k15': 'f0f6f7 eff4f5', 'k16': 'c7938c 31353e', 'k17': 'f0f6f7 eff4f5', 'k18': '7193ae 31353e', 'k19': '5a6370 24282f', 'k20': 'e0c062 3d4d67', 'k21': '80a091 2e343b', 'k22': 'f9faf5 2b4169', 'k23': 'f0f6f7 eff4f5', 'k24': 'f0f5f6 eff4f5', 'k25': 'f0f5f6 eff4f5', 'k26': 'f0f5f6 eff4f5', 'k27': 'f0f6f7 eff4f5', 'k28': 'eef4f5 eff4f5', 'k29': '717d65 4d515b', 'k30': 'f0f6f7 eff4f5', 'k31': 'f0f6f7 eff4f5', 'k32': 'f0f5f6 eff4f5', 'p33': 'f0f6f7 eff4f5', 'p34': '94afbe 3f424b', 'p35': 'd0483e 23292f', 'p36': 'eaac3e 23292f', 'staff_km': '25496f 2e3744', 'staff_kf': '254a6f 2e3744', 'staff_km2': '3d848a 2e3744', 'staff_kf2': '3d848a 2e3744'};
+HUMANS.tint = (id, mat) => { const t = HUMANS.TINT[id], k = /GarmentTop/.test(mat.name) ? 0 : /GarmentPants/.test(mat.name) ? 1 : -1; if (t && k >= 0 && !mat.map) mat.color.set('#' + t.split(' ')[k]); };
+// 인물 파일에도 판 번호를 붙인다 — 브라우저에 남은 예전 파일은 없어진 그림을 찾다가 하얗게 나온다
+HUMANS.VER = (() => { const s = [...document.scripts].find((x) => /humans\.js\?/.test(x.src)); return s ? '?' + s.src.split('?')[1] : ''; })();
+HUMANS.path = (id) => 'assets/' + (RENDER.tier === 'high' && !HUMANS.NEW.has(id) ? 'humans_high' : 'humans') + '/' + id + '.glb' + HUMANS.VER;
+HUMANS.fallbackPath = (id) => 'assets/humans/' + id + '.glb' + HUMANS.VER;
 
 // Reuse two tiny surface maps across the whole class roster. Their detail comes
 // from lighting, so neither a large skin image nor extra geometry is needed.
@@ -127,28 +302,38 @@ HUMANS.preload = function (onProgress) {
           const materials = Array.isArray(o.material) ? o.material : [o.material];
           materials.forEach((mat) => {
             if (!mat || !mat.isMeshStandardMaterial) return;
+            HUMANS.shareTexture(mat.map); HUMANS.shareTexture(mat.normalMap); if (mat.normalMap) mat.normalScale.setScalar(0.22);   // 주름 그림이 세면 얼룩으로 보인다
+            if (HUMANS.NEW.has(id)) { HUMANS.tint(id, mat); mat.envMapIntensity = /Eye/.test(mat.name) ? 0.8 : 0.5; if (/PT_Skin/.test(mat.name)) HUMANS.skinTone(mat);
+              // 몸을 굽히면 속에 있는 것이 겉옷을 뚫고 나온다 — 살은 뒤로, 윗옷은 앞으로 살짝 밀어 그린다
+              const lay = /GarmentTop|Badge/.test(mat.name) ? -1 : /PT_Skin|Eye/.test(mat.name) ? 1 : 0;
+              if (lay) { mat.polygonOffset = true; mat.polygonOffsetFactor = lay * 4; mat.polygonOffsetUnits = lay * 90; }
+              if (/GarmentTop/.test(mat.name)) { HUMANS.slimSleeve(o); mat.side = THREE.DoubleSide; }
+              return; }
             const name = mat.name || '';
             if (/PT_Skin/.test(name)) {
               mat.roughness = 0.64;
               mat.metalness = 0;
               mat.bumpMap = HUMANS.surfaceMap('skin');
               mat.bumpScale = 0.00055;
-              mat.envMapIntensity = 0.42;
+              mat.envMapIntensity = 0.62;
             } else if (/Garment/.test(name)) {
               mat.roughness = 0.86;
               mat.metalness = 0;
               mat.bumpMap = HUMANS.surfaceMap('fabric');
-              mat.bumpScale = 0.00115;
-              mat.envMapIntensity = 0.28;
+              mat.bumpScale = 0.0009;
+              mat.roughness = 0.94;
+              mat.envMapIntensity = 0.55;
+              HUMANS.softenNormals(o.geometry, 5);
             } else if (/Hair/.test(name)) {
-              mat.roughness = 0.68;
-              mat.envMapIntensity = 0.38;
+              mat.roughness = 0.74;
+              mat.envMapIntensity = 0.5;
             } else if (/Eye/.test(name)) {
               mat.roughness = 0.20;
               mat.envMapIntensity = 0.85;
             }
           });
         });
+        if (HUMANS.NEW.has(id)) { HUMANS.trimPants(gltf.scene, HUMANS.STAFF.includes(id)); if (/^staff_kf/.test(id)) HUMANS.liftBadge(gltf.scene); if (HUMANS.isMan(id)) HUMANS.trimSkin(gltf.scene); }   // 여성 인물은 파일에서 이미 정리되어 있다
         HUMANS.models[id] = gltf.scene;
         resolve(true);
     };
@@ -239,12 +424,18 @@ const ARM_TARGETS = {
   // 세운 무릎을 잡음 — 같은 쪽 무릎 뼈에서 읽는다
   knee:    (P, sx) => (sx > 0 ? P.kneeL : P.kneeR).clone().add(V(0, 0.06, 0.10)),
   // 앉은 사람이 무릎 위에 손을 얹음
+  rest:    (P, sx) => P.hip.clone().add(V(sx * 0.185, -0.07, 0.10)),   // 팔꿈치를 조금 굽혀 편하게 내린 팔
   lap:     (P, sx) => P.hip.clone().lerp(sx > 0 ? P.kneeL : P.kneeR, 0.65).add(V(0, 0.09, 0.02)),
   // 옆으로 웅크린 환자가 가슴 앞에 팔을 모음
   forward: (P, sx) => P.chest.clone().add(V(sx * 0.08, -0.16, 0.26)),
   // 치료사 — 환자 위로 두 손을 뻗는다. 침대 위의 환자를 만지려면 손이
   // 가슴보다 한참 아래에 있어야 한다 (상체를 숙이는 것은 lean 이 맡는다).
   reach:   (P, sx) => P.chest.clone().add(V(sx * 0.13, -0.30, 0.40)),
+  // 자전거 손잡이 · 의자 옆 손잡이 · 균형 잡으려 벌린 팔
+  bar:     (P, sx) => P.chest.clone().add(V(sx * 0.17, -0.24, 0.40)),
+  rail:    (P, sx) => P.hip.clone().add(V(sx * 0.445, -0.02, 0.16)),
+  grip:    (P, sx) => P.hip.clone().add(V(sx * 0.29, 0.02, 0.10)),
+  spread:  (P, sx) => P.chest.clone().add(V(sx * 0.52, -0.22, 0.12)),
   // 걷는 사람의 팔 흔들기
   swingF:  (P, sx) => P.hip.clone().add(V(sx * 0.18, -0.10, 0.26)),
   swingB:  (P, sx) => P.hip.clone().add(V(sx * 0.18, -0.14, -0.22)),
@@ -396,6 +587,8 @@ HUMANS.build = function (patient, opts) {
   if (!src) return null;
 
   const model = TX.SkeletonUtils.clone(src);
+  const fresh = HUMANS.NEW.has(HUMANS.ALIAS[id] || id);
+  if (patient && !o.staff && !fresh) HUMANS.personalize(model, patient);
   const bones = collectBones(model);
 
   // 자세표 — 누운 자세는 질환별, 선 자세는 STANCES
@@ -408,15 +601,31 @@ HUMANS.build = function (patient, opts) {
     ? Object.assign({}, base, stances[o.stance] || {})
     : Object.assign({}, base, lying[id] || {});
 
-  applyLeg(bones, 'Right', pose.legR || {});
-  applyLeg(bones, 'Left', pose.legL || {});
+  if (fresh && window.MOTION) {
+    // 뼈마다 축이 달라 모델 좌표축으로 돌린다 (motion.js 의 손잡이를 빌린다)
+    const rg = MOTION.rig(model, bones);
+    [['Right', pose.legR || {}, -1], ['Left', pose.legL || {}, 1]].forEach(([s, l, k]) => {
+      rg.set(s + 'UpLeg', -(l.hip || 0), 0, (l.abd === undefined ? (o.stance ? 0 : -0.07) : l.abd) * k); rg.set(s + 'Leg', l.knee || 0, 0, 0);
+      if (o.stance && o.stance !== 'walk' && o.stance !== 'treadmill') rg.set(s + 'Foot', (l.hip || 0) - (l.knee || 0), 0, 0);
+    });
+    if (pose.lean) { rg.set('Spine', pose.lean * 0.4, 0, 0); rg.set('Spine1', pose.lean * 0.35, 0, 0); rg.set('Spine2', pose.lean * 0.25, 0, 0); rg.set('Neck', -pose.lean * 0.5, 0, 0); }
+  } else {
+    applyLeg(bones, 'Right', pose.legR || {});
+    applyLeg(bones, 'Left', pose.legL || {});
+  }
   // 허리를 숙인다 — 치료사가 침대 위 환자를 만지려면 상체가 앞으로 와야 한다.
   // 한 마디에 몰아 주면 꺾인 것처럼 보여서 세 마디에 나눈다.
-  if (pose.lean) applyLean(bones, pose.lean);
+  if (pose.lean && !fresh) applyLean(bones, pose.lean);
   // 팔은 다리 다음이다. 손이 무릎을 짚는 자세는 무릎이 어디로 갔는지부터 알아야 한다.
   const marks = landmarks(bones, model);
   applyArm(bones, 'Right', pose.armR || 'side', marks);
   applyArm(bones, 'Left', pose.armL || 'side', marks);
+
+  // 움직임 손잡이 — 모델이 아직 아무 데도 붙지 않은 지금 달아야 축이 맞는다
+  if (window.MOTION) {
+    HUMANS.lastRig = MOTION.rig(model, bones);
+    if (!o.preview) MOTION.add(HUMANS.lastRig, id, o.stance, !!o.staff);
+  }
 
   if (o.stance) {
     // 앉은 사람 — 다리만 접으면 몸통은 선 키 그대로라 의자 위 40cm 에 떠 있게 된다.
@@ -426,6 +635,7 @@ HUMANS.build = function (patient, opts) {
       model.updateMatrixWorld(true);
       const hipY = at(bones.Hips).y;
       if (hipY) model.position.y = pose.seatY - hipY;
+      if (window.MOTION) HUMANS.lastRig.y0 = model.position.y;
     }
 
     // 선 사람 — 모델은 발바닥이 y=0 이고 얼굴이 +z 를 본다. 그대로 쓴다.
@@ -469,7 +679,15 @@ HUMANS.build = function (patient, opts) {
 
   // 질환별 소품 — 담요·목베개·무릎 받침·압박붕대·얼음팩.
   // 몸이 아니라 침대에 놓인 물건이라 roll 을 따라 돌면 안 된다. out 에 바로 건다.
-  const props = pose.props || [];
+  if (fresh) model.traverse((q) => { if (q.isMesh && /Shoes/.test(q.material.name)) { q.material = HUMANS.sock || (HUMANS.sock = new THREE.MeshStandardMaterial({ name: 'Shoes_sock', color: 0xc9ced2, roughness: 0.97, envMapIntensity: 0.4 })); } });   // 침대에서는 신발을 벗고 양말만 신는다
+  if (Math.abs(pose.roll) > 1 && Math.abs(pose.roll) < 2 && fresh && window.KIT && KIT.softPillow) {
+    // 옆으로 누운 사람 — 무릎 사이와 가슴 앞에 베개를 받쳐 골반과 어깨가 돌아가지 않게 한다
+    out.updateMatrixWorld(true);
+    const p = (n) => out.worldToLocal(bones[n].getWorldPosition(new THREE.Vector3())), k = p('RightLeg').add(p('LeftLeg')).multiplyScalar(0.5), f = p('RightFoot').add(p('LeftFoot')).multiplyScalar(0.5);
+    const q = KIT.softPillow(k.x * 0.6 + f.x * 0.4, k.y, k.z * 0.6 + f.z * 0.4, 0.15, 0.055, 0.25, Math.atan2(f.x - k.x, f.z - k.z)); out.add(q);
+  }
+  let props = pose.props || [];
+  if (fresh && window.KIT && props.includes('blanket')) { HUMANS.drape(out, model); props = props.filter((q) => q !== 'blanket'); }
   if (props.length && typeof buildPatientProps === 'function') {
     out.add(buildPatientProps(props, jointsFromBones(bones, out)));
   }

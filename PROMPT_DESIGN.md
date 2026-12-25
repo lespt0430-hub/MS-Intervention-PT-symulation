@@ -1,16 +1,16 @@
 # 근골격계 물리치료 가상환자 시뮬레이션 — 프롬프트 설계 문서
 
-광주보건대학교 물리치료학과 실습교육용. APTA/JOSPT 임상진료지침(CPG) 10종 기반.
+광주보건대학교 물리치료학과 실습교육용. APTA/JOSPT 임상진료지침(CPG)과 개별 근거 기반 (환자별 근거는 5장).
 
 ## 1. 시스템 구조
 
 ```
 [3D 물리치료실 (Three.js)]
-   └─ 베드 12개 × 가상환자 12명 (CPG 질환별 1명)
+   └─ 치료실 6곳 × 가상환자 36명
         └─ 환자 접근(E키) → 진료 UI
              ① 문진   : 내장 답변 모드 / Gemini AI 실시간 롤플레이 대화
              ② 이학적 검사 : 검사 선택 → 시나리오 기반 결과 제시
-             ③ 진단   : 감별진단 14개 중 택1 + 단계 판정 + 자극성 판정
+             ③ 진단   : 감별진단 14개 중 택1 + 단계 + 자극성 + 진료 방향(치료·의뢰) 판정
              ④ 치료계획 : 중재 목록에서 선택 (CPG 권고등급 내장) — "무엇을"
              ⑤ 중재 처방 : 고른 중재마다 파라미터 처방 (강도·시간·횟수·표적) — "어떻게"
              ⑥ 결과   : 5단계 채점 + CPG 근거 피드백
@@ -20,7 +20,7 @@
 
 | 모드 | 대화 | 채점 |
 |---|---|---|
-| 내장 답변 모드 (기본) | `keyHistory[].answer`를 키워드 매칭으로 반환. 진단 질문/인사/무관한 질문은 공통 로직 처리 | 학생 발화 키워드 매칭 |
+| 내장 답변 모드 (기본) | `keyHistory[].answer`를 질문 의도로 찾아 반환 (`history.js`). 진단 질문/인사/무관한 질문은 공통 로직 처리 | 문장으로 된 질문만 인정해 항목별 판정 |
 | AI 문진 모드 | Gemini API(generateContent) 실시간 롤플레이 | Gemini JSON 평가 (실패 시 키워드 폴백) |
 
 - 교수 모드에서 Gemini API 키 등록(localStorage) 시 AI 모드 선택 가능.
@@ -66,7 +66,7 @@ JSON만 출력: {"items":[{"id":"...","elicited":true/false,"evidence":"근거 �
 |---|---|---|
 | 문진 | 10 | 핵심 문진 항목(환자별 10~11개) 유도율 (AI 평가) |
 | 이학적 검사 | 10 | 필수검사 적중률 8점 + 검사 효율성(관련 검사 비율) 2점 |
-| 진단 | 10 | 진단명 7(근접 3.5) + 단계 1.5(부분 0.75) + 자극성 1.5(부분 0.75) |
+| 진단 | 10 | 진단명 6(근접 3) + 단계 1(부분 0.5) + 자극성 1(부분 0.5) + 진료 방향 2(부분 1) |
 | 치료계획 | 10 | CPG 권고 중재 선택률(등급 가중: A=3, B=2, C=1) − 비권고 중재 감점(−2/개) |
 | 중재 처방 | 10 | 처방한 권고 중재들의 파라미터 정확도 평균 × 10 |
 | **합계** | **50** | |
@@ -85,8 +85,8 @@ JSON만 출력: {"items":[{"id":"...","elicited":true/false,"evidence":"근거 �
 
 - **치료계획**: 각 CPG의 "권고사항 요약(Summary of Recommendations)" 중재 항목을 환자별로 그대로 반영.
   - 단계 구분: 목통증(급성/아급성/만성별 권고), 발목삠(급성·보호 단계 → 점진적 부하·감각운동 단계 → 복귀 단계), 오십견(자극성 irritability 단계).
-  - 용량 명시: 엉덩관절 OA 도수치료 6-12주 주1-3회 / 운동 주1-5회 / 초음파 1MHz·1W/cm²·2주 10회, ACL 재건 후 운동 6-10개월 주2-3회, 야간부목 1-3개월, Alfredson 원심성 프로토콜 등.
-  - CPG 명시적 비권고를 오답 선택지로 포함: 급성 발목삠 초음파("사용하지 않도록 한다"), 발바닥근막염 드라이니들링·초음파, 허리통증 견인·겁주는 병리해부학 교육, 아킬레스 야간부목(원심성보다 열등), 엉덩관절 OA 일차치료 보조기 등.
+  - 용량 명시: 엉덩관절 OA 도수치료 6-12주 주1-3회 / 운동 주1-5회, ACL 재건 후 운동 6-10개월 주2-3회, 야간부목 1-3개월, Alfredson 원심성 프로토콜 등.
+  - CPG 명시적 비권고를 오답 선택지로 포함: 급성 발목삠 초음파("사용하지 않도록 한다"), 발바닥근막염 초음파, 허리통증 견인·겁주는 병리해부학 교육, 아킬레스 야간부목(원심성보다 열등), 엉덩관절 OA 일차치료 보조기 등.
   - 해당 환자의 "단계/유형에 맞지 않는" 권고 중재도 함정 선택지로 포함 (예: 아급성 목통증 환자에게 만성용 드라이니들링·견인 패키지, 방사통 없는 허리통증 환자에게 신경 가동술).
 - **이학적 검사**: CPG 권고 평가도구 추가 — CFRT·목굽힘근 지구력(목), 30초 의자 일어서기·TUG·낙상위험 균형평가(엉덩관절 OA), hop test 배터리·ACL-RSI(무릎 인대), figure-of-8 부종측정·CAIT(발목), VISA-A(아킬레스), Foot Posture Index·BMI(발바닥근막염).
 ### 중재 처방 라이브러리 설계 (`rx-library.js` / `rx-plans.js`)
@@ -122,26 +122,46 @@ JSON만 출력: {"items":[{"id":"...","elicited":true/false,"evidence":"근거 �
 
 ## 5. 환자 구성 (CPG ↔ 환자 매핑)
 
-| 베드 | 환자 | 진단 | 근거 CPG (영문 원본) |
+| 번호 | 환자 | 진단 | 근거 |
 |---|---|---|---|
-| 1 | 김미영 (45F, 사무직) | 가동성 결핍 동반 목통증 | Neck Pain: Revision 2017 |
-| 2 | 박순자 (56F, 주부, 당뇨) | 유착관절주머니염(오십견) | Shoulder Pain and Mobility Deficits: Adhesive Capsulitis |
-| 3 | 윤정심 (49F, 마트 계산원) | 손목터널증후군 (경도~중등도) | Hand Pain and Sensory Deficits: Carpal Tunnel Syndrome 2019 |
-| 4 | 이재현 (38M, 택배기사) | 급성 허리통증(가동성 결핍) | Low Back Pain (+ ACP/APS Joint Guideline) |
-| 5 | 정우진 (27M, 축구동호회) | 비관절염성 엉덩관절통(FAI) | Nonarthritic Hip Joint Pain |
-| 6 | 최영숙 (68F, 은퇴) | 엉덩관절 골관절염 | Hip Pain and Mobility Deficits — Hip OA: Revision 2017 |
-| 7 | 강대호 (52M, 등산애호가) | 안쪽 반달연골 손상 | Knee Meniscal and Articular Cartilage Lesions: Revision 2018 |
-| 8 | 한지수 (22F, 축구선수) | 앞십자인대 삠 | Knee Ligament Sprain 2017 + ACL 부상 예방 CPG 2018 + Fitzgerald 비수술 재활 2000 (통합) |
-| 9 | 문가영 (24F, 러닝 초보) | 무릎넙다리 통증 증후군 | Patellofemoral Pain 2019 |
-| 10 | 오민석 (35M, 마라토너) | 발꿈치힘줄병증(중간부) | Achilles Pain, Stiffness, and Muscle Power Deficits |
-| 11 | 임태양 (19M, 농구동아리) | 가쪽 발목삠 2도 | Ankle Stability and Movement Coordination Impairments |
-| 12 | 서혜란 (48F, 교사) | 발바닥근막염 | Heel Pain — Plantar Fasciitis: Revision 2014 |
+| 1 | 김미영 (45F, 사무직 회사원) | 가동성 결핍을 동반한 목통증 (Neck pain with mobility deficits) | Neck Pain: Revision 2017 (JOSPT CPG) |
+| 2 | 박순자 (56F, 주부) | 유착관절주머니염(유착성 관절낭염) (동결견, adhesive capsulitis) | Shoulder Pain and Mobility Deficits: Adhesive Capsulitis (JOSPT CPG) |
+| 3 | 윤정심 (49F, 마트 계산원) | 손목터널증후군 (carpal tunnel syndrome, 경도~중등도) | Hand Pain and Sensory Deficits: Carpal Tunnel Syndrome — Revision 2026 (JOSPT CPG) |
+| 4 | 이재현 (38M, 택배기사) | 가동성 결핍을 동반한 급성 허리통증(요통) (급성 허리 삠(염좌)) | Low Back Pain: Interventions for Acute and Chronic Low Back Pain — Revision 2021 (JOSPT CPG) + Diagnosis and Treatment of Low Back Pain (ACP/APS Joint Clinical Practice Guideline) |
+| 5 | 정우진 (27M, 회사원 (축구 동호회)) | 비관절염성 엉덩관절통 — 넙다리비구충돌증후군(FAI)/관절오목테두리(관절와순) 병변 의심 | Hip Pain and Movement Dysfunction Associated With Nonarthritic Hip Joint Pain — Revision 2023 (JOSPT CPG) |
+| 6 | 최영숙 (68F, 은퇴 (전 식당 운영)) | 엉덩관절(고관절) 골관절염 (가동성 결핍을 동반한 엉덩관절통) | Hip Pain and Mobility Deficits — Hip Osteoarthritis: Revision 2025 (JOSPT CPG) |
+| 7 | 강대호 (52M, 자영업 (등산 애호가)) | 안쪽 반달연골(반월판) 손상 (meniscal tear) | Knee Pain and Mobility Impairments: Meniscal and Articular Cartilage Lesions Revision 2018 (JOSPT CPG) |
+| 8 | 한지수 (22F, 대학 축구선수) | 앞십자인대(전방십자인대)(ACL) 삠(염좌)/파열 | Knee Stability and Movement Coordination Impairments: Knee Ligament Sprain Revision 2017 + Exercise-Based Knee and ACL Injury Prevention: Revision 2023 (JOSPT CPG) + Fitzgerald 비수술 재활 가이드라인 2000 |
+| 9 | 문가영 (24F, 대학원생 (러닝 초보)) | 무릎넙다리(슬개대퇴) 통증 증후군 (patellofemoral pain) | Patellofemoral Pain (JOSPT CPG 2019) |
+| 10 | 오민석 (35M, 회사원 (아마추어 마라토너)) | 발꿈치힘줄병증(아킬레스건병증) — 중간부 (midportion Achilles tendinopathy) | Achilles Pain, Stiffness, and Muscle Power Deficits: Midportion Achilles Tendinopathy — Revision 2024 (JOSPT CPG) |
+| 11 | 임태양 (19M, 대학생 (농구 동아리)) | 가쪽 발목삠(염좌) 2도 (ATFL±CFL 부분 손상) | Ankle Stability and Movement Coordination Impairments: Lateral Ankle Ligament Sprains — Revision 2021 (JOSPT CPG) |
+| 12 | 서혜란 (48F, 초등학교 교사) | 발바닥근막염(족저근막염) (뒤꿈치 통증 — plantar fasciitis) | Heel Pain — Plantar Fasciitis: Revision 2023 (JOSPT CPG) |
+| 13 | 배수경 (42F, 학원 강사) | 두통을 동반한 목통증 (목인성(경인성) 두통, cervicogenic headache) | Neck Pain: Revision 2017 (JOSPT CPG) — 두통 동반 목통증(목인성(경인성) 두통) 범주 |
+| 14 | 노경택 (51M, 화물차 운전기사) | 방사통을 동반한 목통증 (목뼈(경추) 신경뿌리병증(신경근병증), C6) | Neck Pain: Revision 2017 (JOSPT CPG) — 방사통 동반 목통증(목뼈(경추) 신경뿌리병증(신경근병증)) 범주 |
+| 15 | 신동혁 (34M, 물류창고 작업자) | 방사통을 동반한 허리통증(요통) (허리뼈(요추) 척추사이원반탈출증(추간판탈출증), L5 신경뿌리병증) | Low Back Pain: Interventions for Acute and Chronic Low Back Pain — Revision 2021 (JOSPT CPG) — 다리 통증 동반 급성 허리통증(요통) + ACP/APS Joint Clinical Practice Guideline |
+| 16 | 하유리 (29F, 간호사) | 움직임 조절 장애를 동반한 허리통증(요통) (허리 불안정성) | Low Back Pain: Interventions for Acute and Chronic Low Back Pain — Revision 2021 (JOSPT CPG) — 움직임 조절 장애 동반 만성 허리통증(요통) |
+| 17 | 양준서 (20M, 대학생 (스키 동아리)) | 안쪽곁인대(내측측부인대)(MCL) 2도 삠(염좌) | Knee Stability and Movement Coordination Impairments: Knee Ligament Sprain Revision 2017 (JOSPT CPG) — MCL 손상 |
+| 18 | 구세라 (25F, 백화점 판매직) | 만성 발목 불안정성 (chronic ankle instability) | Ankle Stability and Movement Coordination Impairments: Lateral Ankle Ligament Sprains — Revision 2021 (JOSPT CPG) — 만성 발목 불안정성 |
+| 19 | 표민아 (23F, 무용 전공 대학생) | 엉덩관절(고관절) 이형성·미세불안정 (비관절염성 엉덩관절통 — 과가동형) | Hip Pain and Movement Dysfunction Associated With Nonarthritic Hip Joint Pain — Revision 2023 (JOSPT CPG) — 이형성·미세불안정(과가동) 하위군 |
+| 20 | 정다솔 (14F, 중학교 2학년) | 청소년 특발성 척추측만증 (AIS) — 중등도 만곡, 성장기 진행형 | 2016 SOSORT Guidelines (Negrini et al.) + BrAIST(Weinstein NEJM 2013) + Schroth RCT(Kuru 2016 · Schreiber 2015) |
+| 21 | 조은비 (28F, 미용사 (헤어디자이너)) | 신경성 가슴문증후군(흉곽출구증후군) — 아래신경다발(C8-T1)형 | nTOS 물리평가·재활 범위고찰(2025) + STOPNTOS RCT(2022) + 가슴문증후군 유발검사 정확도 연구 |
+| 22 | 류재민 (21M, 대학 야구부 투수) | 관절오목테두리(관절와순) 상부 앞뒤 파열 (SLAP 병변) — 투구 어깨 | Nonoperative SLAP 복귀 체계적 고찰(JSES 2022) + SLAP 임상검사 정확도 연구(JOSPT 2008 등) + 투구 어깨 GIRD·어깨뼈 운동이상 근거 |
+| 23 | 한동식 (56M, 실내 도장공) | 돌림근띠(회전근개) 힘줄병증 (rotator cuff tendinopathy) | Rotator Cuff Tendinopathy Diagnosis, Nonsurgical Medical Care, and Rehabilitation: A Clinical Practice Guideline (JOSPT 2025) |
+| 24 | 고은실 (44F, 제과점 운영 (제빵사)) | 팔꿈치 가쪽 힘줄병증 (lateral elbow tendinopathy) | Lateral Elbow Pain and Muscle Function Impairments (JOSPT CPG 2022) |
+| 25 | 남궁순 (71F, 은퇴 (텃밭 가꾸기)) | 무릎 인공관절 전치환술 후 급성기 — 가동성·넙다리네갈래근 결손 | Physical Therapist Management of Total Knee Arthroplasty: Clinical Practice Guideline Revision (APTA · PTJ 2026) |
+| 26 | 봉금자 (74F, 은퇴 (전 봉제공)) | 뼈엉성증(골다공증)성 T12 안정형 압박골절 — 회복기 | Physical Therapist Management of Patients With Suspected or Confirmed Osteoporosis (APTA Geriatrics CPG 2022) |
+| 27 | 차민혁 (23M, 육상 단거리 선수 (대학)) | 넙다리뒤근육(햄스트링) 손상 — 넙다리두갈래근 긴갈래, 2도 | Hamstring Strain Injury in Athletes (JOSPT CPG 2022) + SONAFE Clinical Practice Guideline (JOSPT 2026) |
+| 28 | 윤채린 (31F, 콜센터 상담원) | 턱관절 장애 — 근육성 통증 우세 (씹기근육 근통) | Management of Chronic Pain Associated With Temporomandibular Disorders: A Clinical Practice Guideline (BMJ 2023) |
+| 29 | 도현우 (45M, 가구 배송 기사) | 말총증후군 의심 (cauda equina syndrome) — 응급 | International Framework for Red Flags for Potential Serious Spinal Pathologies (IFOMPT · JOSPT 2020) |
+| 30 | 마성훈 (58M, 고속버스 기사) | 깊은정맥혈전증 의심 (deep vein thrombosis) | Role of Physical Therapists in the Management of Individuals at Risk for or Diagnosed With Venous Thromboembolism (APTA CPG 2022) |
+| 31 | 엄기철 (66M, 은퇴 (전 목수)) | 퇴행성 목척수병증 의심 (degenerative cervical myelopathy) | A Clinical Practice Guideline for the Management of Patients With Degenerative Cervical Myelopathy (Global Spine Journal 2017) |
+| 32 | 채영숙 (57F, 유치원 조리사) | 볼기근 힘줄병증 (큰돌기통증증후군, gluteal tendinopathy) | 확립된 CPG 없음 — Education plus Exercise vs Corticosteroid Injection vs Wait and See for Gluteal Tendinopathy (LEAP RCT, BMJ 2018) |
 
 - 참고 문헌 PDF 중 질환 CPG가 아닌 논문(도수치료 용어 표준화, 기능적 능력 평가 지침, 힘줄병증 병태생리 업데이트 등)은 환자 생성 대상에서 제외.
 - 같은 질환의 중복 PDF(반달연골 2종, 엉덩관절 OA 2종, 발바닥근막염 2종, 무릎넙다리 2종 등)는 최신 개정판 기준으로 한 환자에 통합.
 
 ## 6. 기술 사양
 - 단일 폴더 정적 웹앱 (index.html + js/css) — 브라우저에서 바로 실행, 서버 불필요
-- Three.js r128 (CDN) — 1인칭 이동(WASD+마우스), 질환별 자세의 환자 인형, 치료 장비(평행봉·늑목·온습포기 등), ACES 톤매핑·sRGB·소프트 섀도우
+- Three.js r185 (로컬 번들) — 1인칭 이동(WASD+마우스), 질환별 자세의 환자 인형, 치료 장비(평행봉·늑목·온습포기 등), ACES 톤매핑·sRGB·소프트 섀도우
 - 문진: 내장 답변 모드(무료) / Gemini API 직접 호출(v1beta generateContent, CORS 지원) — 키는 localStorage 저장
 - 진행 상황 localStorage 자동 저장, 전체 완료 시 종합 리포트

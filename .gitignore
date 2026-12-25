@@ -11,6 +11,10 @@ desktop.ini
 *.jpeg
 *.png
 *.webp
+# 시작 화면 배경은 이 시뮬레이션을 직접 찍은 화면이라 함께 올린다
+!assets/start-bg.jpg
+# 대학 공식 마크
+!assets/ghu-mark.png
 
 # 번들 재생성용 임시 폴더 (npm install 결과)
 .build/
@@ -21,3 +25,11 @@ assets/pilot/
 # 파이썬 캐시
 __pycache__/
 *.pyc
+
+# 인물의 옷·피부 그림 — 우리가 만든 인물 모델에서 나온 것이라 함께 올린다
+!assets/humans/tex/*.webp
+
+# 디자인을 고를 때 쓴 견본 화면 — 시뮬레이션은 쓰지 않는다
+assets/sample/
+sample.html
+sample.js

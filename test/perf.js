@@ -56,7 +56,7 @@ class CDP {
   }
 }
 
-const CHROME = ['C:/Program Files/Google/Chrome/Application/chrome.exe',
+const CHROME = [['C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe'].find((c) => fs.existsSync(c)),
   'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'].find((c) => fs.existsSync(c));
 
 async function main() {

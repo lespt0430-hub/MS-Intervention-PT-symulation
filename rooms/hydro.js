@@ -13,7 +13,6 @@
 function buildHydroRoom() {
   const H = GAME.ZONE.hydro;
 
-  buildHydroFloor();
   buildTherapyPool(H.pool);
   buildGaitPool(H.gait);
   buildHydroFittings();
@@ -97,57 +96,6 @@ function poolTileMaterial(rx, ry) {
 }
 
 // ── 바닥 마감 ────────────────────────────────────────────────
-// 수치료실 바닥은 병원 리놀륨이 아니라 논슬립 자기타일이다. 전신 풀 구멍만
-// 도려낸 판을 리놀륨 위에 한 겹 덮는다. (구멍은 layout.js 가 이미 뚫어 뒀다)
-function buildHydroFloor() {
-  const H = GAME.ZONE.hydro, P = H.pool;
-  const x0 = GAME.ZONE.divE, x1 = GAME.ROOM.w / 2;
-  const z0 = H.wallZ, z1 = GAME.ROOM.d / 2;
-  const W = x1 - x0, D = z1 - z0;
-
-  const draw = (g, S, dark) => {
-    g.fillStyle = dark ? '#8a8a8a' : '#dfe3e0';
-    g.fillRect(0, 0, S, S);
-    for (let i = 0; i < 2200; i++) {          // 논슬립 알갱이
-      const a = Math.random() * (dark ? 0.55 : 0.30);
-      g.fillStyle = dark ? 'rgba(190,190,190,' + a + ')' : 'rgba(160,176,180,' + a + ')';
-      g.fillRect(Math.random() * S, Math.random() * S, 1.8, 1.8);
-    }
-    g.strokeStyle = dark ? '#3c3c3c' : '#b3bfc0';
-    g.lineWidth = dark ? 6 : 3.5;
-    g.strokeRect(0, 0, S, S);
-  };
-  const mat = RENDER.pbrMaterial((g, S) => draw(g, S, false), {
-    size: [128, 128], repeat: [W / 0.30, D / 0.30], normalStrength: 1.4, normalScale: 0.55,
-    // 젖은 바닥이라 매끈하다. 다만 논슬립이라 거울처럼은 아니다.
-    rough: { base: 0.24, dark: 0.5 }, envMapIntensity: 1.5,
-    height: (g, S) => draw(g, S, true),
-  });
-
-  const shape = new THREE.Shape();
-  shape.moveTo(x0, -z1); shape.lineTo(x1, -z1); shape.lineTo(x1, -z0); shape.lineTo(x0, -z0);
-  shape.closePath();
-  const hole = new THREE.Path();
-  const hx0 = P.cx - P.w / 2, hx1 = P.cx + P.w / 2;
-  const hy0 = -(P.cz + P.d / 2), hy1 = -(P.cz - P.d / 2);
-  hole.moveTo(hx0, hy0); hole.lineTo(hx0, hy1); hole.lineTo(hx1, hy1); hole.lineTo(hx1, hy0);
-  hole.closePath();
-  shape.holes.push(hole);
-
-  const geo = new THREE.ShapeGeometry(shape);
-  const pos = geo.attributes.position, uv = geo.attributes.uv;
-  for (let i = 0; i < pos.count; i++) {
-    uv.setXY(i, (pos.getX(i) - x0) / W, (pos.getY(i) + z1) / D);
-  }
-  uv.needsUpdate = true;
-
-  const floor = new THREE.Mesh(geo, mat);
-  floor.rotation.x = -Math.PI / 2;
-  floor.position.y = 0.006;      // 리놀륨 위에 얹는다
-  floor.receiveShadow = true;
-  GAME.scene.add(floor);
-}
-
 // ── 전신 풀 (③④ 전신 풀 치료 수영장) ────────────────────────
 // 바닥을 도려낸 자리에 수조를 앉힌다. 수심 1.25m — 성인 가슴 높이라
 // 할리윅·바트라가츠 기법을 서서 시행할 수 있다.
@@ -196,7 +144,7 @@ function buildTherapyPool(P) {
   const stepMat = KIT.std(0xd6e4e6, { roughness: 0.35, metalness: 0.05, envMapIntensity: 1.6 });
   [[-0.32, 0.44], [-0.66, 0.82], [-1.00, 1.20]].forEach(([y, depth]) => {
     const th = y + DEP;
-    const block = new THREE.Mesh(new THREE.BoxGeometry(1.30, th, depth), stepMat);
+    const block = new THREE.Mesh(KIT.sbox(1.30, th, depth), stepMat);
     block.position.set(-hw + 0.65, y - th / 2, -hd + depth / 2);
     g.add(block);
   });
@@ -206,7 +154,7 @@ function buildTherapyPool(P) {
     rail.position.set(x, 0.30, -hd + 0.62);
     rail.rotation.set(0, Math.PI / 2, -0.35);
     g.add(rail);
-    const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.42, 8), railMat);
+    const foot = new THREE.Mesh(KIT.scyl(0.028, 0.028, 0.42, 8), railMat);
     foot.position.set(x, 0.06, -hd + 0.20);
     g.add(foot);
   });
@@ -216,7 +164,7 @@ function buildTherapyPool(P) {
   bench.position.set(0.30, -0.70, hd - 0.25);
   g.add(bench);
   [-0.80, 1.40].forEach((x) => {
-    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.09, DEP - 0.75, 0.36), stepMat);
+    const leg = new THREE.Mesh(KIT.sbox(0.09, DEP - 0.75, 0.36), stepMat);
     leg.position.set(x, -(DEP + 0.70) / 2 - 0.02, hd - 0.25);
     g.add(leg);
   });
@@ -224,12 +172,12 @@ function buildTherapyPool(P) {
   // 수중 평행봉 — 물속 보행 훈련용. 바닥에 고정된 스테인리스 봉이다.
   // 계단(-x 모서리, x −1.80~−0.50)을 피해 오른쪽으로 물려 세운다.
   [-0.42, 0.42].forEach((dz) => {
-    const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 2.10, 10), railMat);
+    const bar = new THREE.Mesh(KIT.scyl(0.028, 0.028, 2.10, 10), railMat);
     bar.rotation.z = Math.PI / 2;
     bar.position.set(0.60, -0.32, dz - 0.35);
     g.add(bar);
     [-0.90, 0.90].forEach((dx) => {
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.030, DEP - 0.32, 8), railMat);
+      const post = new THREE.Mesh(KIT.scyl(0.026, 0.030, DEP - 0.32, 8), railMat);
       post.position.set(0.60 + dx, -(DEP + 0.32) / 2 + 0.005, dz - 0.35);
       g.add(post);
     });
@@ -256,7 +204,7 @@ function buildTherapyPool(P) {
   // 물 쪽 가장자리의 배수 그레이팅 한 줄
   [[0, -hd + 0.03, P.w, 0.06], [0, hd - 0.03, P.w, 0.06],
    [-hw + 0.03, 0, 0.06, P.d], [hw - 0.03, 0, 0.06, P.d]].forEach(([x, z, sx, sz]) => {
-    const gr = new THREE.Mesh(new THREE.BoxGeometry(sx, 0.02, sz), grate);
+    const gr = new THREE.Mesh(KIT.sbox(sx, 0.02, sz), grate);
     gr.position.set(x, 0.005, z);
     g.add(gr);
   });
@@ -269,7 +217,7 @@ function buildTherapyPool(P) {
   ], 0.026, railMat);
   [[-hw + 0.30, hd + 0.34], [0.50, hd + 0.34], [hw + 0.34, hd + 0.34],
    [hw + 0.34, 0.90], [hw + 0.34, -0.30]].forEach(([x, z]) => {
-    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.030, RY, 8), railMat);
+    const post = new THREE.Mesh(KIT.scyl(0.026, 0.030, RY, 8), railMat);
     post.position.set(x, RY / 2, z);
     g.add(post);
   });
@@ -293,12 +241,12 @@ function buildTherapyPool(P) {
   [-0.30, 0.30].forEach((dx) => {
     const db = new THREE.Group();
     [-0.11, 0.11].forEach((dy) => {
-      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.14, 12),
+      const cap = new THREE.Mesh(KIT.scyl(0.075, 0.075, 0.14, 12),
         KIT.std(0x3f7fa5, { roughness: 0.7 }));
       cap.position.y = dy;
       db.add(cap);
     });
-    const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.020, 0.020, 0.20, 8), KIT.steel(0xd8e0e4));
+    const bar = new THREE.Mesh(KIT.scyl(0.020, 0.020, 0.20, 8), KIT.steel(0xd8e0e4));
     db.add(bar);
     db.rotation.z = Math.PI / 2;
     db.position.set(px + dx, -DEP + 0.94, pz + 0.24);
@@ -309,9 +257,9 @@ function buildTherapyPool(P) {
   const sign = new THREE.Group();
   KIT.nameplate(sign, [patient.name, patient.sex + ' · ' + patient.age + '세'],
     0, 1.06, 0, 0, 0.62, { accent: KIT.REGION_COLOR[patient.region] });
-  const spost = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.96, 8), KIT.steel(0xa8b3ba));
+  const spost = new THREE.Mesh(KIT.scyl(0.022, 0.022, 0.96, 8), KIT.steel(0xa8b3ba));
   spost.position.y = 0.48;
-  const sbase = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.19, 0.03, 14),
+  const sbase = new THREE.Mesh(KIT.scyl(0.17, 0.19, 0.03, 14),
     KIT.std(0x8d979e, { roughness: 0.45, metalness: 0.5 }));
   sbase.position.y = 0.015;
   sign.add(spost, sbase);
@@ -334,7 +282,7 @@ function buildTherapyPool(P) {
   // 치료사 — 전신 풀의 할리윅·바트라가츠·왓수는 치료사가 물에 같이 들어가
   // 환자를 받쳐 주는 1:1 기법이다. 데크에서 지켜보는 것으로는 그 장면이 안 된다.
   // 환자와 마주 서도록 −x 쪽에 세우고 +x(환자)를 보게 한다.
-  KIT.therapistIn(g, px + 1.05, -DEP, pz, -Math.PI / 2, 'staff_m');
+  KIT.therapistIn(g, px + 1.05, -DEP, pz, -Math.PI / 2, 'staff_km');
 
   // 풀 전체를 통행 금지로 등록한다. AO 데칼이 없는 wallSolid 를 쓴다 —
   // solid 로 두면 도려낸 바닥 구멍 위에 검은 원이 떠서 물이 더러워 보인다.
@@ -399,7 +347,7 @@ function buildGaitPool(G) {
     g.add(m);
   });
   // 아크릴 관찰창 — 여기로 물속 다리와 트레드밀이 보인다
-  const acryl = new THREE.Mesh(new THREE.BoxGeometry(WIN_HW * 2, WIN_Y1 - WIN_Y0, 0.028),
+  const acryl = new THREE.Mesh(KIT.sbox(WIN_HW * 2, WIN_Y1 - WIN_Y0, 0.028),
     new THREE.MeshStandardMaterial({
       color: 0xdff0f6, roughness: 0.03, metalness: 0.0, envMapIntensity: 2.4,
       transparent: true, opacity: 0.20, depthWrite: false, side: THREE.DoubleSide,
@@ -420,7 +368,7 @@ function buildGaitPool(G) {
     part.position.set(x, y, fz - 0.025); doorFrame.add(part);
   });
   [-0.34, 0.34].forEach((dy) => {
-    const hinge = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.12, 12), frameMat);
+    const hinge = new THREE.Mesh(KIT.scyl(0.035, 0.035, 0.12, 12), frameMat);
     hinge.position.set(-WIN_HW - 0.075, (WIN_Y0 + WIN_Y1) / 2 + dy, fz - 0.07);
     hinge.rotation.x = Math.PI / 2; doorFrame.add(hinge);
   });
@@ -431,7 +379,7 @@ function buildGaitPool(G) {
   // Water-depth marks on the inside edge are readable as physical ticks and
   // avoid an extra texture/draw-call-heavy label in mobile quality modes.
   for (let i = 0; i < 5; i++) {
-    const tick = new THREE.Mesh(new THREE.BoxGeometry(i % 2 ? 0.09 : 0.15, 0.008, 0.012), dark);
+    const tick = new THREE.Mesh(KIT.sbox(i % 2 ? 0.09 : 0.15, 0.008, 0.012), dark);
     tick.position.set(WIN_HW - 0.14, 0.53 + i * 0.16, fz - 0.055);
     g.add(tick);
   }
@@ -443,7 +391,7 @@ function buildGaitPool(G) {
   g.add(rim);
 
   // 수중 트레드밀 — 벨트가 z 방향으로 돈다(환자는 창을 마주보고 걷는다)
-  const belt = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.035, 1.32),
+  const belt = new THREE.Mesh(KIT.sbox(0.64, 0.035, 1.32),
     KIT.std(0x1b2126, { roughness: 0.9 }));
   belt.position.set(0, FL + 0.035, 0.02);
   g.add(belt);
@@ -455,7 +403,7 @@ function buildGaitPool(G) {
 
   // 수류 제트 노즐 (뒷벽) — 저항수류로 보행 부하를 준다
   [-0.55, 0, 0.55].forEach((dx) => {
-    const noz = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.045, 0.05, 14), steel);
+    const noz = new THREE.Mesh(KIT.scyl(0.055, 0.045, 0.05, 14), steel);
     noz.rotation.x = Math.PI / 2;
     noz.position.set(dx, 0.72, D / 2 - T - 0.02);
     g.add(noz);
@@ -463,7 +411,7 @@ function buildGaitPool(G) {
 
   // 물 — 수조 안을 채운다. 깊이 기록을 끄므로 뒤의 환자·벨트가 비쳐 보인다.
   const wh = WATER - FL - 0.01;
-  const body = new THREE.Mesh(new THREE.BoxGeometry(W - 2 * T - 0.01, wh, D - 2 * T - 0.01),
+  const body = new THREE.Mesh(KIT.sbox(W - 2 * T - 0.01, wh, D - 2 * T - 0.01),
     waterMaterial(2, 2, { opacity: 0.46, color: 0x8fd2e8, wave: 0.8, drift: false }));
   body.position.y = FL + 0.01 + wh / 2;
   body.renderOrder = 3;
@@ -477,12 +425,12 @@ function buildGaitPool(G) {
 
   // 환자용 손잡이 — 창 쪽 좌우에 한 쌍
   [-1, 1].forEach((sx) => {
-    const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 1.20, 10), steel);
+    const bar = new THREE.Mesh(KIT.scyl(0.026, 0.026, 1.20, 10), steel);
     bar.rotation.x = Math.PI / 2;
     bar.position.set(sx * 0.55, 1.22, -0.05);
     g.add(bar);
     [-0.5, 0.5].forEach((dz) => {
-      const br = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.16, 8), steel);
+      const br = new THREE.Mesh(KIT.scyl(0.018, 0.018, 0.16, 8), steel);
       br.rotation.z = Math.PI / 2;
       br.position.set(sx * 0.63, 1.22, dz);
       g.add(br);
@@ -503,12 +451,12 @@ function buildGaitPool(G) {
   });
   [-0.54, 0.54].forEach((sx) => {
     // 경사 난간 — 계단을 따라 비스듬히 올라간다
-    const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 1.45, 8), steel);
+    const rail = new THREE.Mesh(KIT.scyl(0.024, 0.024, 1.45, 8), steel);
     rail.position.set(sx, H - 0.32, D / 2 + 1.20);
     rail.rotation.x = 0.62;
     g.add(rail);
     [[H - 1.02, 1.72], [H - 0.26, 0.95]].forEach(([y, z]) => {
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, y * 2, 8), steel);
+      const post = new THREE.Mesh(KIT.scyl(0.022, 0.022, y * 2, 8), steel);
       post.position.set(sx, y, D / 2 + z);
       g.add(post);
     });
@@ -516,9 +464,9 @@ function buildGaitPool(G) {
 
   // 조작 콘솔 (+x 쪽) — 치료사가 여기 서서 속도·수위·수류를 맞춘다
   const con = new THREE.Group();
-  const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.07, 1.10, 12), steel);
+  const stand = new THREE.Mesh(KIT.scyl(0.05, 0.07, 1.10, 12), steel);
   stand.position.y = 0.55;
-  const cbase = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.27, 0.05, 16), KIT.steel(0x9aa6ad));
+  const cbase = new THREE.Mesh(KIT.scyl(0.24, 0.27, 0.05, 16), KIT.steel(0x9aa6ad));
   cbase.position.y = 0.03;
   const panel = new THREE.Mesh(KIT.rbox(0.46, 0.34, 0.07, 0.015), dark);
   panel.position.set(0, 1.22, 0);
@@ -527,15 +475,15 @@ function buildGaitPool(G) {
   pscr.position.set(0, 1.235, 0.045);
   pscr.rotation.x = -0.5;
   con.add(stand, cbase, panel, pscr);
-  const stopCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.052, 0.018, 14), KIT.std(0xf0c735, { roughness: 0.5 }));
+  const stopCollar = new THREE.Mesh(KIT.scyl(0.052, 0.052, 0.018, 14), KIT.std(0xf0c735, { roughness: 0.5 }));
   stopCollar.rotation.x = Math.PI / 2;
   stopCollar.position.set(0.15, 1.10, 0.065);
-  const emergencyStop = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.043, 0.035, 14), KIT.std(0xc9342f, { roughness: 0.55 }));
+  const emergencyStop = new THREE.Mesh(KIT.scyl(0.034, 0.043, 0.035, 14), KIT.std(0xc9342f, { roughness: 0.55 }));
   emergencyStop.rotation.x = Math.PI / 2;
   emergencyStop.position.set(0.15, 1.10, 0.088);
   con.add(stopCollar, emergencyStop);
   // 수중 카메라 모니터 — 물속 다리 움직임을 실시간으로 본다
-  const monArm = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.46, 8), steel);
+  const monArm = new THREE.Mesh(KIT.scyl(0.026, 0.026, 0.46, 8), steel);
   monArm.position.y = 1.62;
   const mon = new THREE.Mesh(KIT.rbox(0.44, 0.30, 0.04, 0.01), dark);
   mon.position.set(0, 1.98, 0.015);
@@ -569,7 +517,7 @@ function buildGaitPool(G) {
   // 부력조끼 — 수중 보행 시 몸통을 띄운다.
   // 사람 몸통은 앞뒤로 납작하다(좌우 0.50 × 앞뒤 0.26). 원통 그대로 씌우면
   // 조끼가 아니라 드럼통을 두른 것처럼 보이므로 같은 비율로 눌러 준다.
-  const vest = new THREE.Mesh(new THREE.CylinderGeometry(0.27, 0.285, 0.40, 18, 1, true),
+  const vest = new THREE.Mesh(KIT.scyl(0.27, 0.285, 0.40, 18, 1, true),
     KIT.std(0xd8842a, { roughness: 0.75, side: THREE.DoubleSide }));
   vest.scale.set(1, 1, 0.58);
   // 발바닥에서 잰 높이다. 1.30 은 161cm 환자의 목 언저리라 조끼가 턱을 받치고
@@ -577,7 +525,7 @@ function buildGaitPool(G) {
   vest.position.set(0, FL + 0.05 + 1.12, 0.02);
   g.add(vest);
   [-1, 1].forEach((sx) => {         // 어깨끈
-    const strap = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.30, 0.03),
+    const strap = new THREE.Mesh(KIT.sbox(0.05, 0.30, 0.03),
       KIT.std(0x2f3941, { roughness: 0.8 }));
     strap.position.set(sx * 0.13, FL + 0.05 + 1.36, 0.02);   // 어깨
     strap.rotation.z = sx * 0.14;
@@ -588,9 +536,9 @@ function buildGaitPool(G) {
   const sign = new THREE.Group();
   KIT.nameplate(sign, [patient.name, patient.sex + ' · ' + patient.age + '세'],
     0, 1.06, 0, 0, 0.62, { accent: KIT.REGION_COLOR[patient.region] });
-  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.96, 8), KIT.steel(0xa8b3ba));
+  const post = new THREE.Mesh(KIT.scyl(0.022, 0.022, 0.96, 8), KIT.steel(0xa8b3ba));
   post.position.y = 0.48;
-  const sbase = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.19, 0.03, 14), KIT.std(0x8d979e, { roughness: 0.45, metalness: 0.5 }));
+  const sbase = new THREE.Mesh(KIT.scyl(0.17, 0.19, 0.03, 14), KIT.std(0x8d979e, { roughness: 0.45, metalness: 0.5 }));
   sbase.position.y = 0.015;
   sign.add(post, sbase);
   sign.position.set(-W / 2 - 0.34, 0, -D / 2 - 0.30);
@@ -608,20 +556,20 @@ function buildGaitPool(G) {
 function buildHydroFittings() {
   const s = GAME.scene;
   const H = GAME.ZONE.hydro;
-  const wallX = GAME.ZONE.divE + 0.10;      // 운동치료실과의 구분벽 안쪽면
+  const wallX = GAME.ZONE.divE + 0.16;      // 운동치료실과의 구분벽 안쪽면
   const backZ = GAME.ROOM.d / 2 - 0.10;     // 안쪽 외벽 안쪽면
   const steel = KIT.steel(0xc6cfd5);
 
   // 샤워기 2기 (입수 전 세척 — 수치료실 필수 설비)
   [4.30, 5.30].forEach((z) => {
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 2.05, 10), steel);
+    const pole = new THREE.Mesh(KIT.scyl(0.022, 0.022, 2.05, 10), steel);
     pole.position.set(wallX + 0.07, 1.05, z);
-    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.020, 0.020, 0.34, 8), steel);
+    const arm = new THREE.Mesh(KIT.scyl(0.020, 0.020, 0.34, 8), steel);
     arm.rotation.z = Math.PI / 2;
     arm.position.set(wallX + 0.24, 2.05, z);
-    const head = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.07, 0.05, 16), steel);
+    const head = new THREE.Mesh(KIT.scyl(0.09, 0.07, 0.05, 16), steel);
     head.position.set(wallX + 0.40, 1.99, z);
-    const valve = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.05, 12), steel);
+    const valve = new THREE.Mesh(KIT.scyl(0.045, 0.045, 0.05, 12), steel);
     valve.rotation.z = Math.PI / 2;
     valve.position.set(wallX + 0.11, 1.28, z);
     s.add(pole, arm, head, valve);
@@ -636,13 +584,13 @@ function buildHydroFittings() {
   const shelf = new THREE.Group();
   const shelfMat = KIT.std(0xe8ebe6, { roughness: 0.55 });
   [-0.72, 0.72].forEach((xx) => {
-    const panel = new THREE.Mesh(new THREE.BoxGeometry(0.04, 1.45, 0.38), shelfMat);
+    const panel = new THREE.Mesh(KIT.sbox(0.04, 1.45, 0.38), shelfMat);
     panel.position.set(xx, 0.725, 0);
     panel.castShadow = true;
     shelf.add(panel);
   });
   [0.34, 0.80, 1.26].forEach((yy) => {
-    const b = new THREE.Mesh(new THREE.BoxGeometry(1.44, 0.035, 0.36), shelfMat);
+    const b = new THREE.Mesh(KIT.sbox(1.44, 0.035, 0.36), shelfMat);
     b.position.y = yy;
     shelf.add(b);
   });
@@ -661,19 +609,19 @@ function buildHydroFittings() {
   // 부력 도구 랙 — 누들·아령·킥판. 수중운동의 저항·부력 도구다.
   const rack = new THREE.Group();
   [-0.55, 0.55].forEach((xx) => {
-    const up = new THREE.Mesh(new THREE.BoxGeometry(0.05, 1.40, 0.05), steel);
+    const up = new THREE.Mesh(KIT.sbox(0.05, 1.40, 0.05), steel);
     up.position.set(xx, 0.70, 0);
     rack.add(up);
   });
   [0.45, 0.95, 1.36].forEach((yy) => {
-    const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 1.15, 8), steel);
+    const bar = new THREE.Mesh(KIT.scyl(0.02, 0.02, 1.15, 8), steel);
     bar.rotation.z = Math.PI / 2;
     bar.position.y = yy;
     rack.add(bar);
   });
   // 누들(긴 발포 봉) — 세로로 꽂아 둔다
   [[-0.38, 0xe4574f], [-0.13, 0xf0b429], [0.13, 0x4f9fd4], [0.38, 0x62a85a]].forEach(([xx, col]) => {
-    const noodle = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 1.25, 12),
+    const noodle = new THREE.Mesh(KIT.scyl(0.045, 0.045, 1.25, 12),
       KIT.std(col, { roughness: 0.85 }));
     noodle.position.set(xx, 0.78, 0.02);
     rack.add(noodle);
@@ -681,10 +629,10 @@ function buildHydroFittings() {
   // 수중 아령 (부력식 덤벨)
   [[-0.30, 0.99], [0.05, 0.99], [0.38, 0.99]].forEach(([xx, yy]) => {
     const db = new THREE.Group();
-    const h = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.20, 8), KIT.std(0xeceff1));
+    const h = new THREE.Mesh(KIT.scyl(0.018, 0.018, 0.20, 8), KIT.std(0xeceff1));
     h.rotation.z = Math.PI / 2;
     [-0.10, 0.10].forEach((ox) => {
-      const head = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.07, 12), KIT.std(0x4f9fd4, { roughness: 0.85 }));
+      const head = new THREE.Mesh(KIT.scyl(0.055, 0.055, 0.07, 12), KIT.std(0x4f9fd4, { roughness: 0.85 }));
       head.rotation.z = Math.PI / 2;
       head.position.x = ox;
       db.add(head);
@@ -701,7 +649,7 @@ function buildHydroFittings() {
   // 구명 부표 — 물이 있는 실의 법정 비치품
   const ring = new THREE.Mesh(new THREE.TorusGeometry(0.26, 0.075, 10, 22),
     KIT.std(0xe4453c, { roughness: 0.6 }));
-  ring.position.set(GAME.ROOM.w / 2 - 0.09, 1.60, backZ - 2.30);
+  ring.position.set(GAME.ROOM.w / 2 - 0.15, 1.60, backZ - 2.30);
   ring.rotation.y = Math.PI / 2;
   s.add(ring);
   [0, 1].forEach((i) => {
@@ -723,7 +671,7 @@ function buildHydroFittings() {
 
   // 실 안내 사인 — 들어서면 정면(안쪽 벽)에 보인다
   const sign = new THREE.Mesh(new THREE.PlaneGeometry(2.30, 0.52),
-    printedMat(makeTextCanvas(['수치료실 · Hydrotherapy'], 768, 174, { bg: '#1d5a72', color: '#ffffff', fontSize: 70 }),
+    printedMat(makeTextCanvas(['수치료실 · Hydrotherapy'], 768, 174, { bg: '#f6ecd9', color: '#43362a', fontSize: 70 }),
       { roughness: 0.3, metalness: 0.1, envMapIntensity: 1.2 }));
   sign.position.set(5.60, 2.42, backZ - 0.005);
   sign.rotation.y = Math.PI;
@@ -735,7 +683,7 @@ function buildHydroFittings() {
     .forEach(([z, lines, bg, col]) => {
     const b = new THREE.Mesh(new THREE.PlaneGeometry(1.40, 0.92),
       printedMat(makeTextCanvas(lines, 512, 336, { bg, color: col, border: col, fontSize: 52 })));
-    b.position.set(GAME.ZONE.divE + 0.11, 1.88, z);
+    b.position.set(GAME.ZONE.divE + 0.18, 1.88, z);
     b.rotation.y = Math.PI / 2;
     s.add(b);
   });
